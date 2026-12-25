@@ -930,11 +930,11 @@ main { padding: 24px 0 34px; outline: none; }
 .bar { height: 7px; border-radius: var(--r-pill); background: var(--field-track); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: var(--r-pill); background: linear-gradient(90deg, var(--bar-1), var(--bar-2)); }
 .field-value { color: var(--ink); font-size: max(11px, calc(var(--lyra-theme-font-small-px, 12px) * 1.0000 * var(--lyra-theme-font-scale, 1))); font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
-.field-count { display: block; color: var(--muted); font-size: max(11px, calc(var(--lyra-theme-font-small-px, 12px) * 0.9167 * var(--lyra-theme-font-scale, 1))); font-weight: 400; margin-top: 2px; white-space: nowrap; }
+.field-count { display: inline; color: var(--muted); font-size: max(11px, calc(var(--lyra-theme-font-small-px, 12px) * 0.9167 * var(--lyra-theme-font-scale, 1))); font-weight: 400; margin-left: 4px; white-space: nowrap; }
 .soft-note { display: flex; align-items: flex-start; gap: 8px; margin-top: auto; padding-top: 16px; color: var(--muted); font-size: max(11px, calc(var(--lyra-theme-font-small-px, 12px) * 0.9167 * var(--lyra-theme-font-scale, 1))); line-height: 1.55; }
 .soft-note .icon { width: 14px; height: 14px; margin-top: 1px; color: var(--accent); }
 .field-panel { display: flex; flex-direction: column; }
-.field-panel .fields { flex: 1; }
+.field-panel .fields { flex: 1; justify-content: space-between; }
 
 /* ---------- tables ---------- */
 .table-scroll { overflow-x: auto; margin: 0 -2px; padding: 0 2px; -webkit-overflow-scrolling: touch; }

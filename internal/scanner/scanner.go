@@ -189,6 +189,32 @@ func (w *walker) walk(ctx context.Context, relDir string) {
 	}
 }
 
+// RefreshTrack re-reads one library file and its sidecars. It is used for a
+// stale track page after an external edit, so embedded cover/lyrics and tags
+// are reflected immediately instead of waiting for the next full scan.
+func RefreshTrack(ctx context.Context, store *catalog.Store, t catalog.Track) error {
+	if t.Root == "" || t.RelPath == "" {
+		return errors.New("track has no root/path")
+	}
+	root := filepath.Clean(t.Root)
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		realRoot = root
+	}
+	w := &walker{s: &Scanner{Roots: []string{root}}, store: store, root: root, realRoot: filepath.Clean(realRoot),
+		rootID: t.RootID, visited: map[dirID]bool{}, dirs: map[string][]string{}, res: &Result{}}
+	rel := filepath.FromSlash(t.RelPath)
+	abs := filepath.Join(root, rel)
+	info, err := os.Lstat(abs)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return errors.New("library file is not a regular file")
+	}
+	return w.handleFile(ctx, rel, abs, info)
+}
+
 func (w *walker) entries(absDir string) []string {
 	if e, ok := w.dirs[absDir]; ok {
 		return e

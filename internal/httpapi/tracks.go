@@ -300,6 +300,17 @@ func (s *Server) handleTrackDetail(w http.ResponseWriter, r *http.Request, _ ses
 		writeErr(w, http.StatusBadRequest, "invalid_track", err.Error())
 		return
 	}
+	// A file embedded by an external tagger (or otherwise changed outside
+	// NOMESS) must not keep showing the old "内嵌：无" database snapshot. Refresh
+	// only this track when its on-disk signature differs; a normal reload is
+	// then a no-op.
+	if changed, changedErr := writer.TrackFileChanged(t); changedErr == nil && changed {
+		if refreshErr := scanner.RefreshTrack(r.Context(), s.Store, t); refreshErr == nil {
+			if fresh, getErr := s.Store.GetTrack(r.Context(), t.ID); getErr == nil {
+				t = fresh
+			}
+		}
+	}
 	tags, _ := s.Store.Tags(r.Context(), t.ID)
 	if tags == nil {
 		tags = []catalog.Tag{}

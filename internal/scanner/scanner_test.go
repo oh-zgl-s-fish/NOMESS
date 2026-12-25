@@ -161,3 +161,27 @@ func TestRemovedFilesArePrunedFromCatalog(t *testing.T) {
 		t.Fatalf("empty album left in catalog: %d", stats.AlbumCount)
 	}
 }
+
+func TestRefreshTrackReReadsEmbeddedFlags(t *testing.T) {
+	st, root, _ := scanFixture(t, false)
+	items, _, _ := st.ListTracks(context.Background(), catalog.TrackFilter{Page: 1, PageSize: 100})
+	it := items[0]
+	path := filepath.Join(root, it.RelPath)
+	if err := testutil.WriteFLACBytes(path, testutil.Options{Comments: map[string][]string{"TITLE": {"Song"}}, DurationMS: 10000}); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := st.GetTrack(context.Background(), it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RefreshTrack(context.Background(), st, tr); err != nil {
+		t.Fatal(err)
+	}
+	tr, err = st.GetTrack(context.Background(), it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.CoverEmbedded || tr.LyricsEmbedded {
+		t.Fatalf("refresh kept stale embedded flags: %+v", tr)
+	}
+}

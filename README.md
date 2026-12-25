@@ -144,3 +144,9 @@ go build -o nomess ./cmd/lyra
 - 适配器子模块：<https://github.com/oh-zgl-s-fish/NOMESS-adapters>
 - 默认分支：`main`
 - 不要把 Cookie、token、签名盐、账号信息或真实曲库路径写入仓库。
+
+---
+
+本文档由 DeepSeek Harness (dsh) 协助查证、撰稿、排版与自检：
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)

@@ -280,11 +280,11 @@ func (w *Worker) jobLyrics(ctx context.Context, j catalog.Job) (jobResult, error
 	if err := json.Unmarshal([]byte(j.PayloadJSON), &p); err != nil {
 		return jobResult{}, fmt.Errorf("invalid lyrics payload: %w", err)
 	}
-	if !w.Cfg.Write.LyricsSidecar {
-		return jobResult{}, errors.New("lyrics_sidecar_disabled")
-	}
 	if p.Target == "" {
 		p.Target = "embedded"
+	}
+	if strings.ToLower(p.Target) != "embedded" && !w.Cfg.Write.LyricsSidecar {
+		return jobResult{}, errors.New("lyrics_sidecar_disabled")
 	}
 	_ = w.Store.SetJobState(ctx, j.ID, "verifying", "")
 	res, err := w.Writer.Apply(ctx, writer.Request{

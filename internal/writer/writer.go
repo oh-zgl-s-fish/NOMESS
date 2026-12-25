@@ -225,7 +225,7 @@ func (w *Writer) Apply(ctx context.Context, req Request) (Result, error) {
 	if req.Mode != "fill" && req.Mode != "force" {
 		return res, opErr(KindInvalid, "mode must be fill or force")
 	}
-	if req.Lyrics != nil && !w.Config.LyricsSidecar {
+	if req.Lyrics != nil && strings.ToLower(req.LyricsTarget) != "embedded" && !w.Config.LyricsSidecar {
 		return res, opErr(KindUnsupported, "lyrics sidecar writes are disabled by config")
 	}
 	t, err := w.Store.GetTrack(ctx, req.TrackID)

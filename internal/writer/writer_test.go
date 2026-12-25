@@ -542,3 +542,21 @@ func TestEmbeddedCoverAndLyricsDoNotWriteSidecars(t *testing.T) {
 		})
 	}
 }
+
+func TestEmbeddedLyricsWorksWithSidecarDisabled(t *testing.T) {
+	f := newFixture(t, "flac", map[string][]string{"TITLE": {"Song"}})
+	f.cfg.Write.LyricsSidecar = false
+	res, err := f.writer().Apply(context.Background(), Request{
+		TrackID: f.id, Mode: "force", LyricsTarget: "embedded",
+		Lyrics: &LyricsInput{Text: "[00:01.00]line\n"},
+	})
+	if err != nil {
+		t.Fatalf("embedded lyrics with sidecar disabled: %v (res=%+v)", err, res)
+	}
+	if res.VerifyState != "verified" {
+		t.Fatalf("verify=%+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(f.path), "01.lrc")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected sidecar lyrics: %v", err)
+	}
+}

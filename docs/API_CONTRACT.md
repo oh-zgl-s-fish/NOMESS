@@ -476,17 +476,31 @@ provider rule, asks the source for the cover/lyrics and writes through the
 existing backup/verify/rollback path (no tag fields are written). Unknown
 fields are `400 invalid_fields`. Explicit manual accept is not blocked by
 failed automatic hard gates; the worker still checks candidate/track ownership,
-asset/lyric fetch, file conflicts, backup and verify. A reject marks that track
-`needs_review` with reason `candidate_rejected`; scheduled/global automatic
-scraping skips it (manual per-field candidate search and acceptance remain
-available). An accept
-enqueues an apply job and the worker writes the selected fields (or the
-selected cover/lyrics asset) through the backup/verify path. A reject records a candidate rejection in the worker, parks the track at
-`needs_review`/`candidate_rejected`, and does not touch audio. The track is then
-skipped by scheduled/global automatic scraping; manual candidate search and
-acceptance remain available. Returns `202` with the job shape. Both forms
-require the notice acknowledgement because accept can write; reject returns
-`409 notice_required` as well to keep the gate uniform.
+asset/lyric fetch, file conflicts, backup and verify. An accept enqueues an apply
+job and the worker writes the selected fields (or selected cover/lyrics asset)
+through the backup/verify path. A reject records a candidate rejection in the
+worker, parks the track at `needs_review`/`candidate_rejected`, and does not
+touch audio. The track is then skipped by scheduled/global automatic scraping;
+manual per-field candidate search and acceptance remain available. Returns
+`202` with the job shape. Both forms require the notice acknowledgement because
+accept can write; reject returns `409 notice_required` as well to keep the gate
+uniform.
+
+### `POST /api/tracks/{id}/reject`
+
+Track-level review rejection, used by the red `驳回` button left of the tag
+save action. Body:
+
+```json
+{ "reason": "auto match is wrong" }
+```
+
+It enqueues `track_reject`, parks the track at `needs_review` with reason
+`track_rejected`, marks remaining candidates rejected, and permanently sets
+`tracks.auto_suppressed=1`. It never touches audio. Already-written fields are
+not undone; use the history/undo path. The suppression survives rescans and
+file-signature changes, and scheduled/global automatic scraping skips the
+track. Manual per-field candidate search and acceptance remain available.
 
 ### `POST /api/tracks/{id}/undo`
 
@@ -597,6 +611,7 @@ Job `payload` shapes (all include `track_id` where applicable):
 | `cover` | `{"track_id":1,"file_sig":"…","action":"cover","upload_id":"<opaque>","filename":"…","content_type":"…"}` |
 | `decision` (accept) | `{"track_id":1,"candidate_id":10,"accept":["title","artists"],"decision":"accept"}` |
 | `decision` (reject) | `{"track_id":1,"candidate_id":10,"decision":"reject","reason":"…"}` |
+| `track_reject` | `{"track_id":1,"reason":"auto match is wrong"}` |
 | `undo` | `{"track_id":1,"decision_id":3}` |
 
 The cover upload bytes are stored by `serve` under `server.data_dir/uploads/`
@@ -608,6 +623,7 @@ Successful write-job `result` shapes are:
 { "track_id": 1, "candidate_id": 10, "decision_ids": [14], "verify_state": "verified" }
 { "track_id": 1, "decision_id": 3, "verify_state": "restored", "byte_exact": true }
 { "track_id": 1, "candidate_id": 10, "decision": "rejected" }
+{ "track_id": 1, "decision": "rejected", "result": { "scope": "track", "auto_suppressed": true } }
 ```
 
 A failed write job sets `state:"failed"`, `last_error` to a classification

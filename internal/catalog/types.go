@@ -27,6 +27,7 @@ type Track struct {
 	LyricsPlain    bool   `json:"lyrics_plain"`
 	State          string `json:"state"`
 	StateReason    string `json:"state_reason"`
+	AutoSuppressed bool   `json:"auto_suppressed"`
 	FirstSeenNS    int64  `json:"first_seen_ns"`
 	LastSeenNS     int64  `json:"last_seen_ns"`
 }

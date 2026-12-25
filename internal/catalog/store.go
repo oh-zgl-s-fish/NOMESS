@@ -308,16 +308,16 @@ func (s *Store) UpdateTrackAfterWrite(ctx context.Context, trackID int64, fileSi
 
 const trackSelect = `SELECT t.id,t.root_id,r.path,t.rel_path,t.inode,t.size,t.mtime_ns,t.format,t.duration_ms,t.file_sig,
  COALESCE(t.album_id,0),t.cover_state,t.lyrics_state,t.cover_embedded,t.cover_external,t.lyrics_embedded,t.lyrics_external,t.lyrics_plain,
- t.state,t.state_reason,t.first_seen_ns,t.last_seen_ns
+ t.state,t.state_reason,t.auto_suppressed,t.first_seen_ns,t.last_seen_ns
  FROM tracks t JOIN roots r ON r.id=t.root_id`
 
 func scanTrack(sc interface{ Scan(...any) error }) (Track, error) {
 	var t Track
-	var ce, cx, le, lx, lp int
+	var ce, cx, le, lx, lp, as int
 	err := sc.Scan(&t.ID, &t.RootID, &t.Root, &t.RelPath, &t.Inode, &t.Size, &t.MtimeNS, &t.Format, &t.DurationMS, &t.FileSig,
-		&t.AlbumID, &t.CoverState, &t.LyricsState, &ce, &cx, &le, &lx, &lp, &t.State, &t.StateReason,
+		&t.AlbumID, &t.CoverState, &t.LyricsState, &ce, &cx, &le, &lx, &lp, &t.State, &t.StateReason, &as,
 		&t.FirstSeenNS, &t.LastSeenNS)
-	t.CoverEmbedded, t.CoverExternal, t.LyricsEmbedded, t.LyricsExternal, t.LyricsPlain = ce != 0, cx != 0, le != 0, lx != 0, lp != 0
+	t.CoverEmbedded, t.CoverExternal, t.LyricsEmbedded, t.LyricsExternal, t.LyricsPlain, t.AutoSuppressed = ce != 0, cx != 0, le != 0, lx != 0, lp != 0, as != 0
 	return t, err
 }
 
@@ -1329,6 +1329,45 @@ func (s *Store) UpdateCandidate(ctx context.Context, c Candidate) error {
 func (s *Store) RejectCandidate(ctx context.Context, id int64, reason string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE candidates SET rejected=1,reject_reason=? WHERE id=?`, reason, id)
 	return err
+}
+
+// RejectTrack applies a track-level review rejection: future automatic
+// scraping is suppressed persistently (the column survives rescans), the
+// track stays in needs_review, and remaining candidates are marked rejected.
+// It never touches audio; already-written fields must be undone separately.
+func (s *Store) RejectTrack(ctx context.Context, trackID int64, reason string) error {
+	if strings.TrimSpace(reason) == "" {
+		reason = "track_rejected"
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE candidates SET rejected=1,reject_reason=? WHERE track_id=? AND rejected=0`, reason, trackID); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE tracks SET auto_suppressed=1,state='needs_review',state_reason='track_rejected' WHERE id=?`, trackID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+// TrackAutoBlocked reports whether automatic scraping must skip this track,
+// either because a candidate was rejected or because the user rejected the
+// track itself. It is checked before track selection and before per-track
+// automatic writes.
+func (s *Store) TrackAutoBlocked(ctx context.Context, trackID int64) (bool, error) {
+	var suppressed, rejected int
+	err := s.db.QueryRowContext(ctx, `SELECT
+		COALESCE((SELECT auto_suppressed FROM tracks WHERE id=?),0),
+		EXISTS(SELECT 1 FROM candidates WHERE track_id=? AND rejected=1)`, trackID, trackID).Scan(&suppressed, &rejected)
+	return suppressed != 0 || rejected != 0, err
 }
 
 // TrackHasRejectedCandidate reports whether any candidate of this track was

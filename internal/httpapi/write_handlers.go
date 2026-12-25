@@ -267,6 +267,37 @@ func (s *Server) handleCoverPost(w http.ResponseWriter, r *http.Request, _ sessi
 	writeAccepted(w, job.ID, job.State, started)
 }
 
+// handleTrackReject handles the explicit red track-level reject control on the
+// tag edit form. It does not write audio; it parks the track and suppresses
+// later scheduled/global auto-scrape.
+func (s *Server) handleTrackReject(w http.ResponseWriter, r *http.Request, _ session) {
+	t, _, ok := s.currentTrack(w, r)
+	if !ok {
+		return
+	}
+	if ok, _ := s.noticeAckOrErr(w, r); !ok {
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if err := decodeJSON(w, r, &req, 8<<10); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+	if len(req.Reason) > 2000 {
+		writeErr(w, http.StatusBadRequest, "reason_too_long", "reason is too long")
+		return
+	}
+	payload, _ := json.Marshal(map[string]any{"track_id": t.ID, "reason": req.Reason})
+	job, started, err := s.enqueue(r.Context(), "track_reject", string(payload), 10, "web")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "enqueue_failed", err.Error())
+		return
+	}
+	writeAccepted(w, job.ID, job.State, started)
+}
+
 func (s *Server) handleDecision(w http.ResponseWriter, r *http.Request, _ session) {
 	t, trackID, ok := s.currentTrack(w, r)
 	if !ok {

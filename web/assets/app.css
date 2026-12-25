@@ -599,6 +599,9 @@ html[data-theme="dark"] .btn-cta { color: #071028; background: linear-gradient(1
 .btn-cta.btn-block { width: 100%; }
 .btn-danger { background: var(--danger-soft); color: var(--danger); border-color: transparent; box-shadow: none; }
 .btn-danger:hover:not(:disabled) { filter: brightness(.98); }
+.btn-reject { background: var(--danger); color: #fff; border-color: transparent; box-shadow: none; }
+.btn-reject:hover:not(:disabled) { filter: brightness(.96); }
+html[data-theme="dark"] .btn-reject { color: #2A0B0B; }
 .btn-sm { min-height: 34px; padding: 7px 12px; font-size: max(11px, calc(var(--lyra-theme-font-small-px, 12px) * 1.0000 * var(--lyra-theme-font-scale, 1))); }
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 

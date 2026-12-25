@@ -172,6 +172,8 @@ func (w *Worker) processJob(ctx context.Context, j catalog.Job) (jobResult, erro
 		return w.jobCover(ctx, j)
 	case "decision":
 		return w.jobDecision(ctx, j)
+	case "track_reject":
+		return w.jobTrackReject(ctx, j)
 	case "undo":
 		return w.jobUndo(ctx, j)
 	default:
@@ -320,6 +322,30 @@ func writerResult(res writer.Result) jobResult {
 		out.Decision = res.Changed[0]
 	}
 	return out
+}
+
+// jobTrackReject handles the red "驳回" button beside the tag save action.
+// It is a review-only operation: no file write, but it parks the track and
+// persists auto-scrape suppression until the library file itself is re-reviewed
+// through manual candidate actions.
+func (w *Worker) jobTrackReject(ctx context.Context, j catalog.Job) (jobResult, error) {
+	var p struct {
+		TrackID int64  `json:"track_id"`
+		Reason  string `json:"reason"`
+	}
+	if err := json.Unmarshal([]byte(j.PayloadJSON), &p); err != nil {
+		return jobResult{}, fmt.Errorf("invalid track_reject payload: %w", err)
+	}
+	if p.TrackID <= 0 {
+		return jobResult{}, errors.New("track_required")
+	}
+	if err := w.Store.RejectTrack(ctx, p.TrackID, p.Reason); err != nil {
+		if errors.Is(err, catalog.ErrNotFound) {
+			return jobResult{}, errors.New("track_not_found")
+		}
+		return jobResult{}, err
+	}
+	return jobResult{TrackID: p.TrackID, Decision: "rejected", Result: map[string]any{"scope": "track", "auto_suppressed": true}}, nil
 }
 
 func (w *Worker) jobUndo(ctx context.Context, j catalog.Job) (jobResult, error) {

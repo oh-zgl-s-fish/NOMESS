@@ -179,8 +179,8 @@ func (w *Worker) scrapeTracks(ctx context.Context, trackID int64) ([]catalog.Tra
 		for _, it := range items {
 			switch it.State {
 			case "new", "queued", "error", "no_match":
-				rejected, _ := w.Store.TrackHasRejectedCandidate(ctx, it.ID)
-				if rejected {
+				blocked, _ := w.Store.TrackAutoBlocked(ctx, it.ID)
+				if blocked {
 					continue
 				}
 				out = append(out, it)
@@ -251,7 +251,7 @@ func (w *Worker) jobCandidates(ctx context.Context, j catalog.Job) (jobResult, e
 // track page; existing fields and existing candidate lists are never
 // re-queried by that prefetch.
 func (w *Worker) missingCandidateFields(ctx context.Context, item catalog.TrackItem) []string {
-	if rejected, _ := w.Store.TrackHasRejectedCandidate(ctx, item.ID); rejected {
+	if blocked, _ := w.Store.TrackAutoBlocked(ctx, item.ID); blocked {
 		return nil
 	}
 	cands, _ := w.Store.CandidatesForTrack(ctx, item.ID)
@@ -273,7 +273,7 @@ func (w *Worker) missingCandidateFields(ctx context.Context, item catalog.TrackI
 }
 
 func (w *Worker) scrapeOne(ctx context.Context, item catalog.TrackItem, rts []*providerRuntime, prio priority.Resolved, budget *providers.Budget, aid *acoustid.Client) (bool, error) {
-	if rejected, _ := w.Store.TrackHasRejectedCandidate(ctx, item.ID); rejected {
+	if blocked, _ := w.Store.TrackAutoBlocked(ctx, item.ID); blocked {
 		_ = w.Store.UpdateTrackState(ctx, item.ID, "needs_review", "candidate_rejected")
 		return false, nil
 	}

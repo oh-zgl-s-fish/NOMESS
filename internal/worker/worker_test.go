@@ -154,6 +154,62 @@ func TestRejectedCandidateStopsAutomaticScrape(t *testing.T) {
 	}
 }
 
+func TestTrackRejectStopsAutoScrapePersistently(t *testing.T) {
+	cfg, st, _ := workerFixture(t)
+	_, _ = runJob(t, cfg, st, "scan", map[string]any{})
+	if err := st.AcceptNotice(context.Background(), "test", "cli", "local"); err != nil {
+		t.Fatal(err)
+	}
+	items, _, _ := st.ListTracks(context.Background(), catalog.TrackFilter{Page: 1, PageSize: 10})
+	if len(items) != 1 {
+		t.Fatalf("tracks=%d", len(items))
+	}
+	detail, _ := json.Marshal(map[string]any{"fields": map[string]any{"title": "Candidate", "artists": []string{"Artist"}}})
+	cid, err := st.InsertCandidate(context.Background(), catalog.Candidate{
+		TrackID: items[0].ID, Kind: "tags", Provider: "test", ProviderID: "track-reject", Score: 0.9, DetailJSON: string(detail),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, job := runJob(t, cfg, st, "track_reject", map[string]any{
+		"track_id": items[0].ID, "reason": "manual track rejection",
+	})
+	if job.State != "done" {
+		t.Fatalf("track_reject job=%+v", job)
+	}
+	tr, err := st.GetTrack(context.Background(), items[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.State != "needs_review" || tr.StateReason != "track_rejected" || !tr.AutoSuppressed {
+		t.Fatalf("track after reject state=%s reason=%s suppressed=%v", tr.State, tr.StateReason, tr.AutoSuppressed)
+	}
+	c, err := st.GetCandidate(context.Background(), cid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Rejected {
+		t.Fatal("track-level reject did not mark remaining candidate rejected")
+	}
+	// A later rescan may reset state=new, but auto_suppressed must keep the
+	// track out of both scheduled selection and per-track automatic writes.
+	if err := st.UpdateTrackState(context.Background(), tr.ID, "new", ""); err != nil {
+		t.Fatal(err)
+	}
+	got, err := New(cfg, st).scrapeTracks(context.Background(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range got {
+		if it.ID == tr.ID {
+			t.Fatalf("suppressed track still selected for auto-scrape: %+v", it)
+		}
+	}
+	if fields := New(cfg, st).missingCandidateFields(context.Background(), catalog.TrackItem{ID: tr.ID}); len(fields) != 0 {
+		t.Fatalf("suppressed track still has auto prefetched fields: %v", fields)
+	}
+}
+
 func TestManualFieldAcceptOverridesFailedAutomaticGate(t *testing.T) {
 	cfg, st, _ := workerFixture(t)
 	_, _ = runJob(t, cfg, st, "scan", map[string]any{})

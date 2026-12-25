@@ -249,6 +249,36 @@ func TestEditRequiresCSRFNoticeAndDoesNotWriteLibrary(t *testing.T) {
 	}
 }
 
+func TestTrackRejectEnqueuesAndNeedsNotice(t *testing.T) {
+	f := newAPIFixture(t)
+	resp, b := request(t, f.client, "POST", f.http.URL+"/api/login", map[string]any{"token": f.token}, nil)
+	if resp.StatusCode != 200 {
+		t.Fatal("login failed")
+	}
+	csrf := decodeMap(t, b)["csrf"].(string)
+	// Without notice ack the endpoint is gated like accept/reject.
+	resp, b = request(t, f.client, "POST", f.http.URL+"/api/tracks/"+itoa(f.track.ID)+"/reject", map[string]any{"reason": "wrong"}, map[string]string{"X-CSRF-Token": csrf})
+	if resp.StatusCode != 409 || !strings.Contains(string(b), "notice_required") {
+		t.Fatalf("unconfirmed track reject status=%d body=%s", resp.StatusCode, b)
+	}
+	resp, b = request(t, f.client, "POST", f.http.URL+"/api/notice/accept", map[string]any{"accept": true}, map[string]string{"X-CSRF-Token": csrf})
+	if resp.StatusCode != 200 {
+		t.Fatalf("notice accept status=%d body=%s", resp.StatusCode, b)
+	}
+	resp, b = request(t, f.client, "POST", f.http.URL+"/api/tracks/"+itoa(f.track.ID)+"/reject", map[string]any{"reason": "wrong"}, map[string]string{"X-CSRF-Token": csrf})
+	if resp.StatusCode != 202 {
+		t.Fatalf("track reject status=%d body=%s", resp.StatusCode, b)
+	}
+	jobID := int64(decodeMap(t, b)["job_id"].(float64))
+	j, err := f.store.GetJob(context.Background(), jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Kind != "track_reject" {
+		t.Fatalf("job kind=%s", j.Kind)
+	}
+}
+
 func TestStatsSQLAndGlobalScannedFlag(t *testing.T) {
 	f := newAPIFixture(t)
 	resp, b := request(t, f.client, "POST", f.http.URL+"/api/login", map[string]any{"token": f.token}, nil)

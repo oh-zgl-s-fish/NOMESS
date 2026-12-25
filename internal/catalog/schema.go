@@ -4,7 +4,7 @@ package catalog
 // forward-only: the library is the source of truth and rebuilding the catalog
 // (a full scan) is always possible, while silently discarding user history is
 // not. Each migration runs in its own transaction.
-const schemaVersion = 3
+const schemaVersion = 4
 
 var migrations = []string{
 	// v1: the v2.4 section 8.1 schema plus small, additive bookkeeping columns
@@ -229,4 +229,5 @@ CREATE TABLE IF NOT EXISTS profile_assets (
 	`ALTER TABLE decisions ADD COLUMN old_source TEXT NOT NULL DEFAULT '';`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_one_default ON profiles(is_default) WHERE is_default=1;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_profile_assets_kind ON profile_assets(profile_id,kind);`,
+	`ALTER TABLE tracks ADD COLUMN auto_suppressed INTEGER NOT NULL DEFAULT 0;`,
 }

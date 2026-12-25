@@ -4173,7 +4173,7 @@ function trackJobInProgressModel(job) {
   }
   if (job.state === 'running') {
     let title = '写入中';
-    if (job.kind === 'reject') title = '处理中';
+    if (job.kind === 'reject' || job.kind === 'track_reject') title = '处理中';
     else if (job.kind === 'undo') title = '撤销中';
     else if (job.kind === 'candidates') title = '检索候选中';
     else if (job.kind === 'scrape') title = '本曲刮削中';
@@ -4181,7 +4181,7 @@ function trackJobInProgressModel(job) {
   }
   if (job.state === 'verifying') {
     let title = '写入并验证中';
-    if (job.kind === 'reject') title = '处理中';
+    if (job.kind === 'reject' || job.kind === 'track_reject') title = '处理中';
     else if (job.kind === 'undo') title = '撤销验证中';
     else if (job.kind === 'candidates') title = '候选检索处理中';
     return { tone: 'info', title, body: base + ' 正在回读验证；验证通过前不显示成功。', detail: job.pollError || '' };
@@ -4368,6 +4368,42 @@ function buildTagPanel(rt, data, tagMap) {
   const errorBox = h('p', { class: 'form-error', id: 'tagError', role: 'alert', hidden: true });
   form.appendChild(errorBox);
   const actions = h('div', { class: 'form-actions' });
+  const trackMeta = isObj(rt.data.track) ? rt.data.track : {};
+  const trackAlreadyRejected = trackMeta.auto_suppressed === true;
+  const rejectTrackBtn = h('button', {
+    class: 'btn-ghost btn-reject', type: 'button', 'data-focus-key': 'tag-reject',
+    disabled: !isWritable() || trackAlreadyRejected || trackJobRunning(rt),
+    title: trackAlreadyRejected ? '该曲已驳回，自动刮削已停止' : '驳回当前自动刮削结果并停止后续自动刮削；已写入字段需另行撤销'
+  }, trackAlreadyRejected ? '已驳回' : '驳回');
+  rejectTrackBtn.addEventListener('click', function () {
+    if (!isWritable()) {
+      setInlineError(errorBox, '只读模式：服务端报告 writable=false，不能驳回曲目。');
+      return;
+    }
+    if (trackJobRunning(rt)) {
+      setInlineError(errorBox, '已有写入或审核任务进行中；请等它结束或刷新状态后再驳回。');
+      return;
+    }
+    clearInlineError(errorBox);
+    const baselineIds = snapshotHistoryIds(rt);
+    setButtonBusy(rejectTrackBtn, true, '正在入队…');
+    beginTrackAction(
+      rt,
+      '/api/tracks/' + encodeURIComponent(rt.id) + '/reject',
+      { body: { reason: '' } },
+      { kind: 'track_reject', candidateId: null },
+      baselineIds
+    ).then(function () {
+      announce('曲目驳回已入队，等待 worker 停止后续自动刮削。');
+    }).catch(function (err) {
+      if (err && err.name === 'AbortError') return;
+      if (handleFailure(err)) return;
+      showInlineError(errorBox, err, rt);
+    }).finally(function () {
+      if (rejectTrackBtn.isConnected) setButtonBusy(rejectTrackBtn, false);
+    });
+  });
+  actions.appendChild(rejectTrackBtn);
   const saveBtn = h('button', {
     class: 'btn-primary', type: 'submit', 'data-focus-key': 'tag-save',
     disabled: !isWritable(),
@@ -5491,6 +5527,13 @@ function computeTrackOutcome(job, data, fetchErr) {
       body: '处理 ' + attempted + ' 首，写入 ' + written + ' 项；只处理当前曲目。',
       detail: baseDetail
     };
+  }
+
+  if (job.kind === 'track_reject') {
+    if (state === 'canceled') return { tone: 'warn', title: '曲目驳回已取消', body: '服务端报告任务已取消（canceled）。', detail: baseDetail };
+    if (state === 'failed') return { tone: 'danger', title: '曲目驳回失败', body: lastError || '服务端未返回错误消息。', detail: baseDetail };
+    if (state === 'done') return { tone: 'ok', title: '曲目已驳回', body: '后续自动刮削已停止；已写入字段不会自动回滚，可在历史与撤销中处理。', detail: baseDetail };
+    return { tone: 'warn', title: '曲目驳回状态未知', body: '任务状态：' + (state || '—') + '。', detail: baseDetail };
   }
 
   if (job.kind === 'reject') {

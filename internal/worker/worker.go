@@ -224,9 +224,10 @@ func (w *Worker) jobScan(ctx context.Context, j catalog.Job) (jobResult, error) 
 }
 
 type editPayload struct {
-	TrackID int64                      `json:"track_id"`
-	FileSig string                     `json:"file_sig"`
-	Fields  map[string]json.RawMessage `json:"fields"`
+	TrackID             int64                      `json:"track_id"`
+	FileSig             string                     `json:"file_sig"`
+	Fields              map[string]json.RawMessage `json:"fields"`
+	AllowExternalChange bool                       `json:"allow_external_change"`
 }
 
 func parseFieldValues(raw map[string]json.RawMessage) (map[string][]string, error) {
@@ -259,7 +260,8 @@ func (w *Worker) jobEdit(ctx context.Context, j catalog.Job) (jobResult, error) 
 	_ = w.Store.SetJobState(ctx, j.ID, "verifying", "")
 	res, err := w.Writer.Apply(ctx, writer.Request{
 		TrackID: p.TrackID, ExpectedFileSig: p.FileSig, Mode: "force", Fields: fields,
-		Provider: "", JobID: j.ID, RequestedBy: j.RequestedBy,
+		AllowExternalChange: p.AllowExternalChange,
+		Provider:            "", JobID: j.ID, RequestedBy: j.RequestedBy,
 	})
 	if err != nil {
 		return writerResult(res), err
@@ -269,10 +271,11 @@ func (w *Worker) jobEdit(ctx context.Context, j catalog.Job) (jobResult, error) 
 
 func (w *Worker) jobLyrics(ctx context.Context, j catalog.Job) (jobResult, error) {
 	var p struct {
-		TrackID int64  `json:"track_id"`
-		FileSig string `json:"file_sig"`
-		LRC     string `json:"lrc"`
-		Target  string `json:"target"`
+		TrackID             int64  `json:"track_id"`
+		FileSig             string `json:"file_sig"`
+		LRC                 string `json:"lrc"`
+		Target              string `json:"target"`
+		AllowExternalChange bool   `json:"allow_external_change"`
 	}
 	if err := json.Unmarshal([]byte(j.PayloadJSON), &p); err != nil {
 		return jobResult{}, fmt.Errorf("invalid lyrics payload: %w", err)
@@ -280,11 +283,15 @@ func (w *Worker) jobLyrics(ctx context.Context, j catalog.Job) (jobResult, error
 	if !w.Cfg.Write.LyricsSidecar {
 		return jobResult{}, errors.New("lyrics_sidecar_disabled")
 	}
+	if p.Target == "" {
+		p.Target = "embedded"
+	}
 	_ = w.Store.SetJobState(ctx, j.ID, "verifying", "")
 	res, err := w.Writer.Apply(ctx, writer.Request{
 		TrackID: p.TrackID, ExpectedFileSig: p.FileSig, Mode: "force",
 		Lyrics: &writer.LyricsInput{Text: p.LRC}, LyricsTarget: p.Target,
-		Provider: "", JobID: j.ID, RequestedBy: j.RequestedBy,
+		AllowExternalChange: p.AllowExternalChange,
+		Provider:            "", JobID: j.ID, RequestedBy: j.RequestedBy,
 	})
 	if err != nil {
 		return writerResult(res), err
@@ -294,10 +301,11 @@ func (w *Worker) jobLyrics(ctx context.Context, j catalog.Job) (jobResult, error
 
 func (w *Worker) jobCover(ctx context.Context, j catalog.Job) (jobResult, error) {
 	var p struct {
-		TrackID  int64  `json:"track_id"`
-		FileSig  string `json:"file_sig"`
-		UploadID string `json:"upload_id"`
-		Target   string `json:"target"`
+		TrackID             int64  `json:"track_id"`
+		FileSig             string `json:"file_sig"`
+		UploadID            string `json:"upload_id"`
+		Target              string `json:"target"`
+		AllowExternalChange bool   `json:"allow_external_change"`
 	}
 	if err := json.Unmarshal([]byte(j.PayloadJSON), &p); err != nil {
 		return jobResult{}, fmt.Errorf("invalid cover payload: %w", err)
@@ -310,11 +318,15 @@ func (w *Worker) jobCover(ctx context.Context, j catalog.Job) (jobResult, error)
 		return jobResult{}, errors.New("upload_not_found")
 	}
 	defer os.Remove(filepath.Join(w.Cfg.UploadDir(), p.UploadID))
+	if p.Target == "" {
+		p.Target = "embedded"
+	}
 	_ = w.Store.SetJobState(ctx, j.ID, "verifying", "")
 	res, err := w.Writer.Apply(ctx, writer.Request{
 		TrackID: p.TrackID, ExpectedFileSig: p.FileSig, Mode: "force",
 		Cover: &writer.CoverInput{Data: data}, CoverTarget: p.Target,
-		Provider: "", JobID: j.ID, RequestedBy: j.RequestedBy,
+		AllowExternalChange: p.AllowExternalChange,
+		Provider:            "", JobID: j.ID, RequestedBy: j.RequestedBy,
 	})
 	if err != nil {
 		return writerResult(res), err
@@ -421,6 +433,9 @@ func (w *Worker) jobDecision(ctx context.Context, j catalog.Job) (jobResult, err
 	if c.TrackID != p.TrackID {
 		return jobResult{}, errors.New("candidate_track_mismatch")
 	}
+	if (c.Kind == "cover" || c.Kind == "lyrics") && p.Target == "" {
+		p.Target = "embedded"
+	}
 	if p.Decision == "reject" {
 		if err := w.Store.RejectCandidate(ctx, c.ID, p.Reason); err != nil {
 			return jobResult{}, err
@@ -429,6 +444,9 @@ func (w *Worker) jobDecision(ctx context.Context, j catalog.Job) (jobResult, err
 		// track so the scheduled auto-scrape will not keep searching/writing
 		// it; manual per-field candidate search and acceptance remain available.
 		if err := w.Store.UpdateTrackState(ctx, p.TrackID, "blacklisted", "candidate_rejected"); err != nil {
+			return jobResult{}, err
+		}
+		if err := w.Store.SetTrackAutoSuppressed(ctx, p.TrackID); err != nil {
 			return jobResult{}, err
 		}
 		return jobResult{TrackID: p.TrackID, CandidateID: c.ID, Decision: "rejected"}, nil

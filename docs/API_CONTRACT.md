@@ -1,4 +1,4 @@
-# NOMESS HTTP API contract (v1.1)
+# NOMESS HTTP API contract (v1.1.1)
 
 This is the contract the Go backend implements for the static SPA in `web/`.
 It is intentionally JSON-only for `/api/*`. All API responses are JSON unless
@@ -28,7 +28,7 @@ Always `200`, including when signed out. Exact fields:
   "csrf": "",
   "notice_ack": false,
   "writable": false,
-  "version": "1.1"
+  "version": "1.1.1"
 }
 ```
 
@@ -104,7 +104,7 @@ it never follows the filtered result of a list request.
 
 ```json
 {
-  "version": "1.1",
+  "version": "1.1.1",
   "generated_ns": 1790000000000000000,
   "scanned": true,
   "track_count": 2522,
@@ -212,7 +212,7 @@ only the requested component payloads:
 
 ```json
 {
-  "version": "1.1",
+  "version": "1.1.1",
   "generated_ns": 1790000000000000000,
   "scanned": true,
   "requested_components": ["kpi", "trend", "sources"],
@@ -434,7 +434,9 @@ and must be run by `nomess work` (the status API reports availability honestly).
 Accepted field keys: `title`, `artists` (string or array), `album`,
 `album_artist`, `year`, `genre`, `track_number`, `disc_number`. Unknown keys or
 invalid types are `400 invalid_fields`. `file_sig` mismatch is `409
-file_changed`, `notice_required` is `409`. Sidecar/tag field validation is also
+file_changed` (a real disk change is reported before queueing); after the UI's
+second confirmation, retry with `allow_external_change:true` to proceed from the
+current file. `notice_required` is `409`. Sidecar/tag field validation is also
 repeated by the worker immediately before writing.
 
 ### `POST /api/tracks/{id}/lyrics`
@@ -445,14 +447,18 @@ repeated by the worker immediately before writing.
 
 UTF-8 only, non-empty and with at least one timestamp line before replacement;
 plain text is rejected (`400 lyrics_no_timeline`) rather than saved as a fake
-LRC. `file_sig` mismatch is `409 file_changed`. `target` defaults to `sidecar`
-(write the same-name `.lrc`) and also accepts `embedded` (write into the audio
-tag); the web form's `保存` uses `embedded` and `另存` uses `sidecar`.
+LRC. `file_sig` mismatch is `409 file_changed`. Send `allow_external_change:true`
+after the UI's second confirmation to continue from the current external file.
+`target` defaults to `embedded` (write into the audio tag) and also accepts
+`sidecar` (write the same-name `.lrc`); the web form's `保存` uses `embedded`
+and `另存` uses `sidecar`.
 
 ### `POST /api/tracks/{id}/cover`
 
 `multipart/form-data`, one file field named `cover`, optional `file_sig` and
-`target` (`embedded` for `保存`, `sidecar` for `另存`).
+`target` (`embedded` default for `保存`, `sidecar` for `另存`); after a real
+external file change, resend with `allow_external_change=true` only after the
+second confirmation.
 JPEG/PNG/WebP only, max 10 MB, magic is checked before the job is queued; SVG
 and HTML are rejected (`415 unsupported_image`). The raw upload is stored in
 the data directory (`uploads/`, mode 0600) until the worker consumes it; it is
@@ -475,7 +481,7 @@ Reject:
 The two forms are exclusive. For `tags` candidates `accept` is a non-empty
 subset of tag fields present in the candidate. For `cover` candidates send
 `["cover"]`; for `lyrics` candidates send `["lyrics"]`; optional `target` is
-`embedded` (`保存`) or `sidecar` (`另存`, default); the worker reloads the
+`embedded` (`保存`, default) or `sidecar` (`另存`); the worker reloads the
 provider rule, asks the source for the cover/lyrics and writes through the
 existing backup/verify/rollback path (no tag fields are written). Unknown
 fields are `400 invalid_fields`. Explicit manual accept is not blocked by

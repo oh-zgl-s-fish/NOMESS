@@ -275,6 +275,7 @@ func (w *Worker) missingCandidateFields(ctx context.Context, item catalog.TrackI
 func (w *Worker) scrapeOne(ctx context.Context, item catalog.TrackItem, rts []*providerRuntime, prio priority.Resolved, budget *providers.Budget, aid *acoustid.Client) (bool, error) {
 	if blocked, _ := w.Store.TrackAutoBlocked(ctx, item.ID); blocked {
 		_ = w.Store.UpdateTrackState(ctx, item.ID, "blacklisted", "candidate_rejected")
+		_ = w.Store.SetTrackAutoSuppressed(ctx, item.ID)
 		return false, nil
 	}
 	local := match.Local{Title: item.Title, Artists: item.Artists, Album: item.Album, DurationMS: item.DurationMS}

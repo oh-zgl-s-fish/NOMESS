@@ -132,8 +132,8 @@ func TestRejectedCandidateStopsAutomaticScrape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tr.State != "blacklisted" || tr.StateReason != "candidate_rejected" {
-		t.Fatalf("track after reject state=%s reason=%s", tr.State, tr.StateReason)
+	if tr.State != "blacklisted" || tr.StateReason != "candidate_rejected" || !tr.AutoSuppressed {
+		t.Fatalf("track after reject state=%s reason=%s suppressed=%v", tr.State, tr.StateReason, tr.AutoSuppressed)
 	}
 	// Even if a rescan puts the file back to state=new, the rejected mark
 	// must keep it out of the scheduled/global auto-scrape path.
@@ -151,6 +151,35 @@ func TestRejectedCandidateStopsAutomaticScrape(t *testing.T) {
 	}
 	if fields := New(cfg, st).missingCandidateFields(context.Background(), catalog.TrackItem{ID: tr.ID}); len(fields) != 0 {
 		t.Fatalf("rejected track still has auto prefetched fields: %v", fields)
+	}
+}
+
+func TestManualLyricsSaveTargetEmbedded(t *testing.T) {
+	cfg, st, root := workerFixture(t)
+	_, _ = runJob(t, cfg, st, "scan", map[string]any{})
+	if err := st.AcceptNotice(context.Background(), "test", "cli", "local"); err != nil {
+		t.Fatal(err)
+	}
+	items, _, _ := st.ListTracks(context.Background(), catalog.TrackFilter{Page: 1, PageSize: 10})
+	if len(items) != 1 {
+		t.Fatalf("tracks=%d", len(items))
+	}
+	_, job := runJob(t, cfg, st, "lyrics", map[string]any{
+		"track_id": items[0].ID, "file_sig": items[0].FileSig,
+		"lrc": "[00:00.00]line\n", "target": "embedded",
+	})
+	if job.State != "done" {
+		t.Fatalf("lyrics job=%+v", job)
+	}
+	tr, err := st.GetTrack(context.Background(), items[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tr.LyricsEmbedded {
+		t.Fatalf("embedded lyrics not recorded: %+v", tr)
+	}
+	if _, err := os.Stat(filepath.Join(root, "A", "B", "01.lrc")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected sidecar .lrc: %v", err)
 	}
 }
 

@@ -17,7 +17,7 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-const Version = "1.1"
+const Version = "1.1.1"
 
 const DefaultConfigPath = "/etc/lyra/config.toml"
 
@@ -151,7 +151,7 @@ func Default() Config {
 			Lyrics:   []string{"lrclib", "netease", "qq", "kugou", "migu"},
 			CJKFirst: []string{"netease", "qq", "kugou", "migu"},
 		},
-		Sources:  Sources{FirstConfidentWins: true, UserAgent: "NOMESS/1.1 (https://github.com/zglinus)"},
+		Sources:  Sources{FirstConfidentWins: true, UserAgent: "NOMESS/1.1.1 (https://github.com/zglinus)"},
 		AcoustID: AcoustID{Enabled: false, APIKeyFile: "", UserKeyFile: "", FPCalcPath: "", MinScore: 0.80},
 		Match: Match{
 			AutoScore:           0.90,

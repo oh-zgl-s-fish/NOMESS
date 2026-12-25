@@ -204,7 +204,7 @@ lyrics:
 		t.Fatalf("manual lyrics accept=%+v", lyricsJob)
 	}
 	tr, _ = st.GetTrack(context.Background(), items[0].ID)
-	if tr.CoverState != "external" || tr.LyricsState != "external" {
+	if tr.CoverState != "embedded" || tr.LyricsState != "embedded" {
 		t.Fatalf("manual media writes not applied: cover=%s lyrics=%s", tr.CoverState, tr.LyricsState)
 	}
 	found := map[string]bool{}

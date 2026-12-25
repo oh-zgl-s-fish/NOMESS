@@ -80,8 +80,9 @@ func (s *Server) handleTrackEdit(w http.ResponseWriter, r *http.Request, _ sessi
 		return
 	}
 	var req struct {
-		FileSig string          `json:"file_sig"`
-		Fields  json.RawMessage `json:"fields"`
+		FileSig             string          `json:"file_sig"`
+		Fields              json.RawMessage `json:"fields"`
+		AllowExternalChange bool            `json:"allow_external_change"`
 	}
 	if err := decodeJSON(w, r, &req, 2<<20); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid_json", err.Error())
@@ -91,16 +92,22 @@ func (s *Server) handleTrackEdit(w http.ResponseWriter, r *http.Request, _ sessi
 		writeErr(w, http.StatusBadRequest, "file_sig_required", "file_sig is required")
 		return
 	}
-	if req.FileSig != t.FileSig {
-		writeErr(w, http.StatusConflict, "file_changed", "文件已变化，请刷新")
-		return
+	if !req.AllowExternalChange {
+		if req.FileSig != t.FileSig {
+			writeErr(w, http.StatusConflict, "file_changed", "文件已变化，请刷新")
+			return
+		}
+		if changed, err := writer.TrackFileChanged(t); err != nil || changed {
+			writeErr(w, http.StatusConflict, "file_changed", "文件已被外部修改，请确认后继续")
+			return
+		}
 	}
 	fields, err := validateEditFields(req.Fields)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid_fields", err.Error())
 		return
 	}
-	payload, _ := json.Marshal(map[string]any{"track_id": id, "file_sig": req.FileSig, "fields": fields})
+	payload, _ := json.Marshal(map[string]any{"track_id": id, "file_sig": req.FileSig, "fields": fields, "allow_external_change": req.AllowExternalChange})
 	job, started, err := s.enqueue(r.Context(), "edit", string(payload), 20, "web")
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "enqueue_failed", err.Error())
@@ -164,9 +171,10 @@ func (s *Server) handleLyricsPost(w http.ResponseWriter, r *http.Request, _ sess
 		return
 	}
 	var req struct {
-		FileSig string `json:"file_sig"`
-		LRC     string `json:"lrc"`
-		Target  string `json:"target"`
+		FileSig             string `json:"file_sig"`
+		LRC                 string `json:"lrc"`
+		Target              string `json:"target"`
+		AllowExternalChange bool   `json:"allow_external_change"`
 	}
 	if err := decodeJSON(w, r, &req, 2<<20); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid_json", err.Error())
@@ -176,9 +184,15 @@ func (s *Server) handleLyricsPost(w http.ResponseWriter, r *http.Request, _ sess
 		writeErr(w, http.StatusBadRequest, "file_sig_required", "file_sig is required")
 		return
 	}
-	if req.FileSig != t.FileSig {
-		writeErr(w, http.StatusConflict, "file_changed", "文件已变化，请刷新")
-		return
+	if !req.AllowExternalChange {
+		if req.FileSig != t.FileSig {
+			writeErr(w, http.StatusConflict, "file_changed", "文件已变化，请刷新")
+			return
+		}
+		if changed, err := writer.TrackFileChanged(t); err != nil || changed {
+			writeErr(w, http.StatusConflict, "file_changed", "文件已被外部修改，请确认后继续")
+			return
+		}
 	}
 	if req.LRC == "" {
 		writeErr(w, http.StatusBadRequest, "lyrics_empty", "lrc is empty")
@@ -194,13 +208,13 @@ func (s *Server) handleLyricsPost(w http.ResponseWriter, r *http.Request, _ sess
 	}
 	target := strings.ToLower(strings.TrimSpace(req.Target))
 	if target == "" {
-		target = "sidecar"
+		target = "embedded"
 	}
 	if target != "embedded" && target != "sidecar" {
 		writeErr(w, http.StatusBadRequest, "invalid_target", "target must be embedded or sidecar")
 		return
 	}
-	payload, _ := json.Marshal(map[string]any{"track_id": id, "file_sig": req.FileSig, "action": "lyrics", "lrc": req.LRC, "target": target})
+	payload, _ := json.Marshal(map[string]any{"track_id": id, "file_sig": req.FileSig, "action": "lyrics", "lrc": req.LRC, "target": target, "allow_external_change": req.AllowExternalChange})
 	job, started, err := s.enqueue(r.Context(), "lyrics", string(payload), 20, "web")
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "enqueue_failed", err.Error())
@@ -242,13 +256,20 @@ func (s *Server) handleCoverPost(w http.ResponseWriter, r *http.Request, _ sessi
 		return
 	}
 	fileSig := r.FormValue("file_sig")
-	if fileSig != "" && fileSig != t.FileSig {
-		writeErr(w, http.StatusConflict, "file_changed", "文件已变化，请刷新")
-		return
+	allowExternal := r.FormValue("allow_external_change") == "true" || r.FormValue("allow_external_change") == "1"
+	if !allowExternal {
+		if fileSig != "" && fileSig != t.FileSig {
+			writeErr(w, http.StatusConflict, "file_changed", "文件已变化，请刷新")
+			return
+		}
+		if changed, err := writer.TrackFileChanged(t); err != nil || changed {
+			writeErr(w, http.StatusConflict, "file_changed", "文件已被外部修改，请确认后继续")
+			return
+		}
 	}
 	target := strings.ToLower(strings.TrimSpace(r.FormValue("target")))
 	if target == "" {
-		target = "sidecar"
+		target = "embedded"
 	}
 	if target != "embedded" && target != "sidecar" {
 		writeErr(w, http.StatusBadRequest, "invalid_target", "target must be embedded or sidecar")
@@ -274,7 +295,8 @@ func (s *Server) handleCoverPost(w http.ResponseWriter, r *http.Request, _ sessi
 		name = filepath.Base(header.Filename)
 	}
 	payload, _ := json.Marshal(map[string]any{"track_id": id, "file_sig": fileSig, "action": "cover", "upload_id": uploadID,
-		"filename": name, "content_type": header.Header.Get("Content-Type"), "target": target})
+		"filename": name, "content_type": header.Header.Get("Content-Type"), "target": target,
+		"allow_external_change": allowExternal})
 	job, started, err := s.enqueue(r.Context(), "cover", string(payload), 20, "web")
 	if err != nil {
 		_ = os.Remove(upath)
@@ -416,7 +438,7 @@ func (s *Server) handleDecision(w http.ResponseWriter, r *http.Request, _ sessio
 		if c.Kind == "cover" || c.Kind == "lyrics" {
 			target := strings.ToLower(strings.TrimSpace(req.Target))
 			if target == "" {
-				target = "sidecar"
+				target = "embedded"
 			}
 			if target != "embedded" && target != "sidecar" {
 				writeErr(w, http.StatusBadRequest, "invalid_target", "target must be embedded or sidecar")

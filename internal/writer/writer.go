@@ -73,26 +73,27 @@ type CoverInput struct{ Data []byte }
 type LyricsInput struct{ Text string }
 
 type Request struct {
-	TrackID           int64
-	ExpectedFileSig   string
-	Mode              string // fill (automatic) | force (explicit/manual)
-	Fields            map[string][]string
-	Cover             *CoverInput
-	Lyrics            *LyricsInput
-	CoverTarget       string // embedded | sidecar (empty = sidecar)
-	LyricsTarget      string // embedded | sidecar (empty = sidecar)
-	Provider          string
-	CandidateID       int64
-	RuleSHA           string
-	CoverProvider     string
-	CoverCandidateID  int64
-	CoverRuleSHA      string
-	LyricsProvider    string
-	LyricsCandidateID int64
-	LyricsRuleSHA     string
-	JobID             int64
-	RunID             int64
-	RequestedBy       string
+	TrackID             int64
+	ExpectedFileSig     string
+	Mode                string // fill (automatic) | force (explicit/manual)
+	Fields              map[string][]string
+	Cover               *CoverInput
+	Lyrics              *LyricsInput
+	CoverTarget         string // embedded | sidecar (empty = sidecar)
+	LyricsTarget        string // embedded | sidecar (empty = sidecar)
+	AllowExternalChange bool   // second-confirmed manual overwrite of an external file edit
+	Provider            string
+	CandidateID         int64
+	RuleSHA             string
+	CoverProvider       string
+	CoverCandidateID    int64
+	CoverRuleSHA        string
+	LyricsProvider      string
+	LyricsCandidateID   int64
+	LyricsRuleSHA       string
+	JobID               int64
+	RunID               int64
+	RequestedBy         string
 }
 
 type Result struct {
@@ -235,7 +236,7 @@ func (w *Writer) Apply(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return res, opErr(KindInvalid, err.Error())
 	}
-	if err := w.precheck(ctx, t, audioPath, req.ExpectedFileSig); err != nil {
+	if err := w.precheck(ctx, t, audioPath, req.ExpectedFileSig, req.AllowExternalChange); err != nil {
 		return res, err
 	}
 	before, err := readSnapshot(audioPath)
@@ -592,7 +593,7 @@ func (w *Writer) coverName() string {
 	return w.Config.CoverName
 }
 
-func (w *Writer) precheck(ctx context.Context, t catalog.Track, audioPath, expectedSig string) error {
+func (w *Writer) precheck(ctx context.Context, t catalog.Track, audioPath, expectedSig string, allowExternalChange bool) error {
 	info, err := os.Lstat(audioPath)
 	if err != nil {
 		return opErr(KindFileChanged, "library file is missing")
@@ -611,6 +612,12 @@ func (w *Writer) precheck(ctx context.Context, t catalog.Track, audioPath, expec
 	}
 	st := info.Sys().(*syscall.Stat_t)
 	current := scanner.FileSig(t.RelPath, int64(st.Ino), info.Size(), info.ModTime().UnixNano())
+	if allowExternalChange {
+		// The user confirmed a second time after an external edit. Still keep
+		// the path/symlink/ownership guards above, but allow the write to
+		// replace the externally-changed file and refresh file facts after it.
+		return nil
+	}
 	if t.FileSig == "" || current != t.FileSig {
 		return opErr(KindFileChanged, "file changed since scan")
 	}
@@ -621,6 +628,29 @@ func (w *Writer) precheck(ctx context.Context, t catalog.Track, audioPath, expec
 		return opErr(KindFileChanged, "file changed since scan")
 	}
 	return nil
+}
+
+// TrackFileChanged reports whether the on-disk file no longer matches the
+// catalog signature. Handlers use it to visit the confirmation path before
+// queueing a manual write, rather than letting the worker fail silently later.
+func TrackFileChanged(t catalog.Track) (bool, error) {
+	path, err := secureAudioPath(t.Root, t.RelPath)
+	if err != nil {
+		return false, err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return false, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return false, errors.New("library file is not a regular file")
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false, errors.New("cannot stat library file")
+	}
+	current := scanner.FileSig(t.RelPath, int64(st.Ino), info.Size(), info.ModTime().UnixNano())
+	return t.FileSig == "" || current != t.FileSig || info.ModTime().UnixNano() != t.MtimeNS || info.Size() != t.Size, nil
 }
 
 func (w *Writer) planSidecar(target, dir, kind string, data []byte, oldHash, newHash string, oldInfo os.FileInfo) (*fileOp, error) {

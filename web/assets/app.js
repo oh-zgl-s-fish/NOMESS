@@ -468,6 +468,11 @@ class ApiError extends Error {
     this.details = opts && opts.details !== undefined && opts.details !== null ? opts.details : null;
   }
 }
+function isFileChangedError(err) {
+  return !!(err && err.name === 'ApiError' && (err.code === 'file_changed' ||
+    (err.status === 409 && /file_changed|文件已被外部修改|文件已变化/.test(err.message || ''))));
+}
+
 function parseErrorPayload(data, status, fallback) {
   let message = '';
   let code = '';
@@ -4484,7 +4489,7 @@ function buildTagPanel(rt, data, tagMap) {
   form.appendChild(errorBox);
   const actions = h('div', { class: 'form-actions' });
   const trackMeta = isObj(rt.data.track) ? rt.data.track : {};
-  const trackAlreadyRejected = trackMeta.auto_suppressed === true;
+  const trackAlreadyRejected = trackMeta.auto_suppressed === true || str(trackMeta.state) === 'blacklisted' || str(trackMeta.state_reason) === 'candidate_rejected' || str(trackMeta.state_reason) === 'track_rejected';
   const rejectTrackBtn = h('button', {
     class: 'btn-ghost btn-reject', type: 'button', 'data-focus-key': 'tag-reject',
     disabled: !isWritable() || trackAlreadyRejected || trackJobRunning(rt),
@@ -4528,8 +4533,7 @@ function buildTagPanel(rt, data, tagMap) {
   actions.appendChild(h('span', { class: 'field-note', text: '保存即入队；页面不直接写文件。服务端会校验 file_sig，过期返回 409 file_changed。' }));
   form.appendChild(actions);
 
-  form.addEventListener('submit', function (ev) {
-    ev.preventDefault();
+  async function submitTag(allowExternal) {
     if (!isWritable()) {
       setInlineError(errorBox, '只读模式：服务端报告 writable=false，不能保存标签。');
       return;
@@ -4563,27 +4567,39 @@ function buildTagPanel(rt, data, tagMap) {
       return;
     }
     const baselineIds = snapshotHistoryIds(rt);
+    const body = { file_sig: track.file_sig, fields };
+    if (allowExternal) body.allow_external_change = true;
     setButtonBusy(saveBtn, true, '正在入队…');
-    beginTrackAction(
-      rt,
-      '/api/tracks/' + encodeURIComponent(rt.id) + '/edit',
-      { body: { file_sig: track.file_sig, fields } },
-      { kind: 'edit', candidateId: null },
-      baselineIds
-    ).then(function () {
+    try {
+      await beginTrackAction(
+        rt,
+        '/api/tracks/' + encodeURIComponent(rt.id) + '/edit',
+        { body },
+        { kind: 'edit', candidateId: null },
+        baselineIds
+      );
       for (const [key, entry] of Object.entries(rt.forms.tag)) {
         const input = document.getElementById('tag-' + key);
         if (!input) continue;
         entry.initial = entry.type === 'artists' ? normalizeArtistText(input.value) : input.value;
       }
       announce('标签保存已入队，等待 worker 写入与验证。');
-    }).catch(function (err) {
+    } catch (err) {
       if (err && err.name === 'AbortError') return;
+      if (!allowExternal && isFileChangedError(err)) {
+        if (window.confirm('文件已被外部修改。是否确认继续写入（会覆盖外部对当前字段的修改）？')) {
+          return submitTag(true);
+        }
+      }
       if (handleFailure(err)) return;
       showInlineError(errorBox, err, rt);
-    }).finally(function () {
+    } finally {
       if (saveBtn.isConnected) setButtonBusy(saveBtn, false);
-    });
+    }
+  }
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    submitTag(false);
   });
   panel.appendChild(form);
   return panel;
@@ -4632,7 +4648,7 @@ function buildLyricsPanel(rt, data, prefs) {
   form.appendChild(actions);
 
   rt.forms.lyrics = initialText;
-  function submitLyrics(target, btn) {
+  async function submitLyrics(target, btn, allowExternal) {
     if (!isWritable()) { setInlineError(errorBox, '只读模式：服务端报告 writable=false，不能保存歌词。'); return; }
     if (trackJobRunning(rt)) { setInlineError(errorBox, '已有写入任务进行中；请等它结束后再保存。'); return; }
     clearInlineError(errorBox);
@@ -4640,29 +4656,37 @@ function buildLyricsPanel(rt, data, prefs) {
     if (!str(track.file_sig)) { setInlineError(errorBox, '服务端未返回 file_sig，无法提交写入。请重新载入曲目。'); return; }
     const lrc = textarea.value;
     const baselineIds = snapshotHistoryIds(rt);
+    const body = { file_sig: track.file_sig, lrc, target };
+    if (allowExternal) body.allow_external_change = true;
     setButtonBusy(btn, true, '正在入队…');
-    beginTrackAction(
-      rt,
-      '/api/tracks/' + encodeURIComponent(rt.id) + '/lyrics',
-      { body: { file_sig: track.file_sig, lrc, target } },
-      { kind: 'lyrics', candidateId: null },
-      baselineIds
-    ).then(function () {
+    try {
+      await beginTrackAction(
+        rt,
+        '/api/tracks/' + encodeURIComponent(rt.id) + '/lyrics',
+        { body },
+        { kind: 'lyrics', candidateId: null },
+        baselineIds
+      );
       rt.forms.lyrics = textarea.value;
       announce(target === 'embedded' ? '歌词保存已入队，将嵌入音频标签。' : '歌词另存已入队，将写入同名 .lrc。');
-    }).catch(function (err) {
+    } catch (err) {
       if (err && err.name === 'AbortError') return;
+      if (!allowExternal && isFileChangedError(err)) {
+        if (window.confirm('文件已被外部修改。是否确认继续写入（会覆盖外部对当前文件的修改）？')) {
+          return submitLyrics(target, btn, true);
+        }
+      }
       if (handleFailure(err)) return;
       showInlineError(errorBox, err, rt);
-    }).finally(function () {
+    } finally {
       if (btn.isConnected) setButtonBusy(btn, false);
-    });
+    }
   }
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
-    submitLyrics('embedded', saveBtn);
+    submitLyrics('embedded', saveBtn, false);
   });
-  saveAsBtn.addEventListener('click', function () { submitLyrics('sidecar', saveAsBtn); });
+  saveAsBtn.addEventListener('click', function () { submitLyrics('sidecar', saveAsBtn, false); });
   panel.appendChild(form);
   return panel;
 }
@@ -4721,7 +4745,7 @@ function buildCoverPanel(rt, data, prefs) {
   actions.appendChild(h('span', { class: 'field-note', text: '保存 = 嵌入音频标签；另存 = 写专辑目录 cover.*。均需等待 worker 写入与验证。' }));
   form.appendChild(actions);
 
-  function submitCover(target, btn) {
+  async function submitCover(target, btn, allowExternal) {
     if (!isWritable()) { setInlineError(errorBox, '只读模式：服务端报告 writable=false，不能写入封面。'); return; }
     if (trackJobRunning(rt)) { setInlineError(errorBox, '已有写入任务进行中；请等它结束后再上传。'); return; }
     clearInlineError(errorBox);
@@ -4737,30 +4761,37 @@ function buildCoverPanel(rt, data, prefs) {
     formData.append('cover', file, file.name);
     if (str(track.file_sig)) formData.append('file_sig', track.file_sig);
     formData.append('target', target);
+    if (allowExternal) formData.append('allow_external_change', 'true');
     const baselineIds = snapshotHistoryIds(rt);
     setButtonBusy(btn, true, '正在上传…');
-    beginTrackAction(
-      rt,
-      '/api/tracks/' + encodeURIComponent(rt.id) + '/cover',
-      { form: formData },
-      { kind: 'cover', candidateId: null },
-      baselineIds
-    ).then(function () {
+    try {
+      await beginTrackAction(
+        rt,
+        '/api/tracks/' + encodeURIComponent(rt.id) + '/cover',
+        { form: formData },
+        { kind: 'cover', candidateId: null },
+        baselineIds
+      );
       fileInput.value = '';
       announce(target === 'embedded' ? '封面保存已入队，将嵌入音频标签。' : '封面另存已入队，将写入专辑目录 cover.*。');
-    }).catch(function (err) {
+    } catch (err) {
       if (err && err.name === 'AbortError') return;
+      if (!allowExternal && isFileChangedError(err)) {
+        if (window.confirm('文件已被外部修改。是否确认继续写入（会覆盖外部对当前文件的修改）？')) {
+          return submitCover(target, btn, true);
+        }
+      }
       if (handleFailure(err)) return;
       showInlineError(errorBox, err, rt);
-    }).finally(function () {
+    } finally {
       if (btn.isConnected) setButtonBusy(btn, false);
-    });
+    }
   }
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
-    submitCover('embedded', saveBtn);
+    submitCover('embedded', saveBtn, false);
   });
-  saveAsBtn.addEventListener('click', function () { submitCover('sidecar', saveAsBtn); });
+  saveAsBtn.addEventListener('click', function () { submitCover('sidecar', saveAsBtn, false); });
   panel.appendChild(form);
   return panel;
 }

@@ -1374,6 +1374,15 @@ func (s *Store) RejectTrack(ctx context.Context, trackID int64, reason string) e
 	return tx.Commit()
 }
 
+// SetTrackAutoSuppressed marks a track as no longer eligible for automatic
+// scraping without changing candidate rows. Candidate rejection uses this so
+// the track page can render the rejected state immediately and rescans cannot
+// make the track eligible again.
+func (s *Store) SetTrackAutoSuppressed(ctx context.Context, trackID int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE tracks SET auto_suppressed=1 WHERE id=?`, trackID)
+	return err
+}
+
 // TrackAutoBlocked reports whether automatic scraping must skip this track,
 // either because a candidate was rejected or because the user rejected the
 // track itself. It is checked before track selection and before per-track

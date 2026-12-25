@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"lyra/internal/catalog"
 	"lyra/internal/config"
@@ -303,7 +304,7 @@ func TestLyricsSaveTargetIsCarriedToJob(t *testing.T) {
 		t.Fatalf("notice accept=%d", resp.StatusCode)
 	}
 	resp, b = request(t, f.client, "POST", f.http.URL+"/api/tracks/"+itoa(f.track.ID)+"/lyrics", map[string]any{
-		"file_sig": f.track.FileSig, "lrc": "[00:00.00]line\n", "target": "embedded",
+		"file_sig": f.track.FileSig, "lrc": "[00:00.00]line\n",
 	}, map[string]string{"X-CSRF-Token": csrf})
 	if resp.StatusCode != 202 {
 		t.Fatalf("lyrics status=%d body=%s", resp.StatusCode, b)
@@ -315,6 +316,34 @@ func TestLyricsSaveTargetIsCarriedToJob(t *testing.T) {
 	}
 	if !strings.Contains(j.PayloadJSON, `"target":"embedded"`) {
 		t.Fatalf("lyrics job payload=%s", j.PayloadJSON)
+	}
+}
+
+func TestExternalFileChangeNeedsSecondConfirmation(t *testing.T) {
+	f := newAPIFixture(t)
+	resp, b := request(t, f.client, "POST", f.http.URL+"/api/login", map[string]any{"token": f.token}, nil)
+	if resp.StatusCode != 200 {
+		t.Fatal("login failed")
+	}
+	csrf := decodeMap(t, b)["csrf"].(string)
+	resp, _ = request(t, f.client, "POST", f.http.URL+"/api/notice/accept", map[string]any{"accept": true}, map[string]string{"X-CSRF-Token": csrf})
+	if resp.StatusCode != 200 {
+		t.Fatalf("notice accept=%d", resp.StatusCode)
+	}
+	path := filepath.Join(f.cfg.Library.Roots[0], f.track.RelPath)
+	now := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(path, now, now); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{"file_sig": f.track.FileSig, "fields": map[string]any{"title": "After External"}}
+	resp, b = request(t, f.client, "POST", f.http.URL+"/api/tracks/"+itoa(f.track.ID)+"/edit", payload, map[string]string{"X-CSRF-Token": csrf})
+	if resp.StatusCode != 409 || !strings.Contains(string(b), "file_changed") {
+		t.Fatalf("external change status=%d body=%s", resp.StatusCode, b)
+	}
+	payload["allow_external_change"] = true
+	resp, b = request(t, f.client, "POST", f.http.URL+"/api/tracks/"+itoa(f.track.ID)+"/edit", payload, map[string]string{"X-CSRF-Token": csrf})
+	if resp.StatusCode != 202 {
+		t.Fatalf("confirmed external change status=%d body=%s", resp.StatusCode, b)
 	}
 }
 

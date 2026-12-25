@@ -1,0 +1,8 @@
+# NOMESS scheduled incremental scan + automatic scrape.
+# Install at /etc/cron.d/nomess (root:root, 0644). The NAS production unit
+# runs as the library owner (ZGL) rather than the generic `nomess` user.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO=""
+
+17 4 * * * nomess /usr/bin/flock -n /var/lib/lyra/cron.lock /bin/bash -c '/usr/local/bin/nomess --config /etc/lyra/config.toml scan --incremental && /usr/local/bin/nomess --config /etc/lyra/config.toml scrape --budget 200 --jitter 30m' >> /var/lib/lyra/cron.log 2>&1

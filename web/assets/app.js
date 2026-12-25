@@ -4719,7 +4719,7 @@ function buildCandidateCard(rt, candidate, tagMap, ordinal, sourceOrdinal) {
   if (candidate.rejected === true) {
     titleBox.appendChild(h('p', {
       class: 'subhead-note', style: { marginTop: '8px' },
-      text: '此候选此前已被拒绝' + (str(candidate.reject_reason) ? '：' + candidate.reject_reason : '') + '。拒绝记录不会写音频；仍可在需要时人工接受，但 worker 会重新校验硬门槛。'
+      text: '此候选此前已被拒绝' + (str(candidate.reject_reason) ? '：' + candidate.reject_reason : '') + '。拒绝后该曲不再进入自动刮削；仍可手动检索或按需人工接受，worker 会重新校验硬门槛。'
     }));
   }
   if (candidate.hard_gates === false) {

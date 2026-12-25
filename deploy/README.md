@@ -29,13 +29,13 @@ sudo install -D -m 0755 /path/to/nomess /usr/local/bin/nomess
 sudo install -d -m 0755 /opt/lyra/web
 sudo cp -a web/. /opt/lyra/web/
 sudo install -D -m 0755 deploy/lyra.service /etc/systemd/system/nomess.service
-sudo install -D -m 0644 deploy/lyra.cron /etc/cron.d/lyra
+sudo install -D -m 0644 deploy/nomess.cron /etc/cron.d/nomess
 sudo systemctl daemon-reload
 sudo systemctl enable --now nomess.service
 ```
 
-cron 行使用 `/run/lock/lyra.lock`，需保证 `lyra` 用户可写该锁路径（必要时创建对应目录并授权）。服务默认只监听 loopback；如需直接绑定 LAN，可显式设置 `server.allow_non_loopback=true`，并保留鉴权与网络边界。
+cron 行使用 `/var/lib/lyra/cron.lock` 和 `/var/lib/lyra/cron.log`，需保证运行用户可写该目录；NAS 生产使用库主用户 `ZGL`。cron 每天 04:17 先执行增量扫描，再执行一次预算 200、带 30 分钟 jitter 的自动刮削。服务默认只监听 loopback；如需直接绑定 LAN，可显式设置 `server.allow_non_loopback=true`，并保留鉴权与网络边界。
 
 前端页面不编译进 Go，升级前端只需更新 `/opt/lyra/web`；Go 与页面可以各自版本管理，但 API 契约需保持兼容。
 
-M4 本地资源初测（临时空库 / 2 首合成 FLAC）：`serve` 空闲 RSS 21,576 KB、空闲 CPU 0.00%；`work` 峰值 RSS 17,132 KB。真实全库扫描、正式 systemd/cron 与 Navidrome 验收尚未执行；本模板不应被当作“已上线”证明。
+服务已部署到 NAS 生产；cron 已安装，首次定时执行待确认。真实 Navidrome/写入回滚验收尚未完成；本模板不应被当作“已完成写入验收”证明。

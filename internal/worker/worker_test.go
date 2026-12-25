@@ -105,6 +105,55 @@ func TestUnconfirmedWriteIsRejectedAndFileUnchanged(t *testing.T) {
 	}
 }
 
+func TestRejectedCandidateStopsAutomaticScrape(t *testing.T) {
+	cfg, st, _ := workerFixture(t)
+	_, _ = runJob(t, cfg, st, "scan", map[string]any{})
+	if err := st.AcceptNotice(context.Background(), "test", "cli", "local"); err != nil {
+		t.Fatal(err)
+	}
+	items, _, _ := st.ListTracks(context.Background(), catalog.TrackFilter{Page: 1, PageSize: 10})
+	if len(items) != 1 {
+		t.Fatalf("tracks=%d", len(items))
+	}
+	detail, _ := json.Marshal(map[string]any{"fields": map[string]any{"title": "Bad Title", "artists": []string{"Bad Artist"}}})
+	cid, err := st.InsertCandidate(context.Background(), catalog.Candidate{
+		TrackID: items[0].ID, Kind: "tags", Provider: "test", ProviderID: "bad", Score: 0.1, DetailJSON: string(detail),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, job := runJob(t, cfg, st, "decision", map[string]any{
+		"track_id": items[0].ID, "candidate_id": cid, "decision": "reject", "reason": "wrong match",
+	})
+	if job.State != "done" {
+		t.Fatalf("reject job=%+v", job)
+	}
+	tr, err := st.GetTrack(context.Background(), items[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.State != "needs_review" || tr.StateReason != "candidate_rejected" {
+		t.Fatalf("track after reject state=%s reason=%s", tr.State, tr.StateReason)
+	}
+	// Even if a rescan puts the file back to state=new, the rejected mark
+	// must keep it out of the scheduled/global auto-scrape path.
+	if err := st.UpdateTrackState(context.Background(), tr.ID, "new", ""); err != nil {
+		t.Fatal(err)
+	}
+	got, err := New(cfg, st).scrapeTracks(context.Background(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range got {
+		if it.ID == tr.ID {
+			t.Fatalf("rejected track still selected for auto-scrape: %+v", it)
+		}
+	}
+	if fields := New(cfg, st).missingCandidateFields(context.Background(), catalog.TrackItem{ID: tr.ID}); len(fields) != 0 {
+		t.Fatalf("rejected track still has auto prefetched fields: %v", fields)
+	}
+}
+
 func TestManualFieldAcceptOverridesFailedAutomaticGate(t *testing.T) {
 	cfg, st, _ := workerFixture(t)
 	_, _ = runJob(t, cfg, st, "scan", map[string]any{})

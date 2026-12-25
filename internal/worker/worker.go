@@ -362,6 +362,12 @@ func (w *Worker) jobDecision(ctx context.Context, j catalog.Job) (jobResult, err
 		if err := w.Store.RejectCandidate(ctx, c.ID, p.Reason); err != nil {
 			return jobResult{}, err
 		}
+		// A rejection is a review decision, not just a hidden row. Park the
+		// track so the scheduled auto-scrape will not keep searching/writing
+		// it; manual per-field candidate search and acceptance remain available.
+		if err := w.Store.UpdateTrackState(ctx, p.TrackID, "needs_review", "candidate_rejected"); err != nil {
+			return jobResult{}, err
+		}
 		return jobResult{TrackID: p.TrackID, CandidateID: c.ID, Decision: "rejected"}, nil
 	}
 	if p.Decision != "accept" {

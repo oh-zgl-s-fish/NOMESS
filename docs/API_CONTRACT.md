@@ -476,10 +476,15 @@ provider rule, asks the source for the cover/lyrics and writes through the
 existing backup/verify/rollback path (no tag fields are written). Unknown
 fields are `400 invalid_fields`. Explicit manual accept is not blocked by
 failed automatic hard gates; the worker still checks candidate/track ownership,
-asset/lyric fetch, file conflicts, backup and verify. An accept
+asset/lyric fetch, file conflicts, backup and verify. A reject marks that track
+`needs_review` with reason `candidate_rejected`; scheduled/global automatic
+scraping skips it (manual per-field candidate search and acceptance remain
+available). An accept
 enqueues an apply job and the worker writes the selected fields (or the
-selected cover/lyrics asset) through the backup/verify path. A reject records a blacklist/candidate rejection in the
-worker and does not touch audio. Returns `202` with the job shape. Both forms
+selected cover/lyrics asset) through the backup/verify path. A reject records a candidate rejection in the worker, parks the track at
+`needs_review`/`candidate_rejected`, and does not touch audio. The track is then
+skipped by scheduled/global automatic scraping; manual candidate search and
+acceptance remain available. Returns `202` with the job shape. Both forms
 require the notice acknowledgement because accept can write; reject returns
 `409 notice_required` as well to keep the gate uniform.
 

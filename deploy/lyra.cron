@@ -1,7 +1,0 @@
-# Template only for /etc/cron.d/lyra (or adapt to `crontab -u lyra`).
-# Do not install until the user approves deployment.
-# Requires the final CLI to support `scrape --jitter` (M4).
-SHELL=/bin/sh
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-
-17 4 * * * lyra /usr/bin/flock -n /run/lock/lyra.lock /usr/local/bin/lyra scrape --config /etc/lyra/config.toml --budget 200 --jitter 30m

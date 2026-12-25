@@ -1331,6 +1331,16 @@ func (s *Store) RejectCandidate(ctx context.Context, id int64, reason string) er
 	return err
 }
 
+// TrackHasRejectedCandidate reports whether any candidate of this track was
+// explicitly rejected. Such a track is parked for review and must not be
+// auto-scraped again by the cron/global scrape path, including after a rescan
+// resets its file signature/state.
+func (s *Store) TrackHasRejectedCandidate(ctx context.Context, trackID int64) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM candidates WHERE track_id=? AND rejected=1`, trackID).Scan(&n)
+	return n > 0, err
+}
+
 // CandidateRejected reports whether this exact (track, provider, provider_id)
 // was rejected by the user, so later runs do not offer it again.
 func (s *Store) CandidateRejected(ctx context.Context, trackID int64, provider, providerID string) (bool, error) {

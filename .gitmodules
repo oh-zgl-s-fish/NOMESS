@@ -1,0 +1,4 @@
+[submodule "adapters"]
+	path = adapters
+	url = https://github.com/oh-zgl-s-fish/NOMESS-adapters.git
+	branch = main

@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-labelledby="title desc">
+  <title id="title">NOMESS</title>
+  <desc id="desc">NOMESS 清爽刮削：一张黑胶唱片、一道刮净的高光，中心是珊瑚色 N 标。NOMESS is Not Only a Metadata Extraction and Scrubbing Service.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#F7FDF9"/>
+      <stop offset="0.55" stop-color="#E2F6ED"/>
+      <stop offset="1" stop-color="#C5EBDB"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0.28" cy="0.20" r="0.78">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.88"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="vinyl" x1="0.14" y1="0.06" x2="0.86" y2="0.94">
+      <stop offset="0" stop-color="#1C655C"/>
+      <stop offset="0.42" stop-color="#0F4842"/>
+      <stop offset="1" stop-color="#062A28"/>
+    </linearGradient>
+    <radialGradient id="vinylGloss" cx="0.30" cy="0.22" r="0.72">
+      <stop offset="0" stop-color="#8BE6CD" stop-opacity="0.30"/>
+      <stop offset="0.46" stop-color="#3A9E90" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#3A9E90" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="labelCoral" x1="0.25" y1="0.05" x2="0.80" y2="1">
+      <stop offset="0" stop-color="#FF8E62"/>
+      <stop offset="0.55" stop-color="#FF6C4A"/>
+      <stop offset="1" stop-color="#E94E34"/>
+    </linearGradient>
+    <linearGradient id="wipe" x1="0.82" y1="0.18" x2="0.18" y2="0.82">
+      <stop offset="0" stop-color="#FFFBEF"/>
+      <stop offset="0.42" stop-color="#E1FBEE"/>
+      <stop offset="1" stop-color="#9FEFD4"/>
+    </linearGradient>
+    <linearGradient id="sparkGold" x1="0" y1="0" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#FFF5D9"/>
+      <stop offset="1" stop-color="#FFC96F"/>
+    </linearGradient>
+    <filter id="dropShadow" x="-30%" y="-30%" width="160%" height="165%">
+      <feDropShadow dx="0" dy="22" stdDeviation="24" flood-color="#0B423C" flood-opacity="0.22"/>
+    </filter>
+    <filter id="softBlur" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="20"/>
+    </filter>
+    <clipPath id="discClip">
+      <circle cx="512" cy="512" r="322"/>
+    </clipPath>
+    <symbol id="star" viewBox="-50 -50 100 100">
+      <path d="M0 -48 C6.5 -16.5 16.5 -6.5 48 0 C16.5 6.5 6.5 16.5 0 48 C-6.5 16.5 -16.5 6.5 -48 0 C-16.5 -6.5 -6.5 -16.5 0 -48 Z"/>
+    </symbol>
+  </defs>
+
+  <!-- full-bleed tile -->
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#halo)"/>
+
+  <!-- quiet grooves in the air -->
+  <g fill="none" stroke="#2A8A78" opacity="0.13">
+    <circle cx="512" cy="512" r="404" stroke-width="3"/>
+    <circle cx="512" cy="512" r="448" stroke-width="2" stroke-dasharray="4 20" stroke-linecap="round"/>
+  </g>
+
+  <!-- grounded shadow + vinyl -->
+  <ellipse cx="512" cy="848" rx="272" ry="32" fill="#18453D" opacity="0.16" filter="url(#softBlur)"/>
+  <g filter="url(#dropShadow)">
+    <circle cx="512" cy="512" r="322" fill="url(#vinyl)"/>
+    <circle cx="512" cy="512" r="322" fill="url(#vinylGloss)"/>
+    <circle cx="512" cy="512" r="316" fill="none" stroke="#8FE9CF" stroke-opacity="0.22" stroke-width="5"/>
+
+    <g fill="none" stroke="#7AD7BF" stroke-linecap="round">
+      <circle cx="512" cy="512" r="292" stroke-width="3" stroke-opacity="0.21"/>
+      <circle cx="512" cy="512" r="270" stroke-width="2" stroke-opacity="0.18"/>
+      <circle cx="512" cy="512" r="248" stroke-width="3" stroke-opacity="0.18"/>
+      <circle cx="512" cy="512" r="226" stroke-width="2" stroke-opacity="0.18"/>
+      <circle cx="512" cy="512" r="204" stroke-width="2.5" stroke-opacity="0.17"/>
+      <circle cx="512" cy="512" r="182" stroke-width="2" stroke-opacity="0.16"/>
+      <circle cx="512" cy="512" r="160" stroke-width="2" stroke-opacity="0.13"/>
+    </g>
+
+    <path d="M 246 415 A 300 300 0 0 1 420 242" fill="none" stroke="#D6FFF1" stroke-width="10" stroke-linecap="round" opacity="0.22"/>
+    <path d="M 204 471 A 308 308 0 0 1 238 398" fill="none" stroke="#D6FFF1" stroke-width="5" stroke-linecap="round" opacity="0.16"/>
+
+    <!-- clean swipe / 刮净的一道 -->
+    <g clip-path="url(#discClip)">
+      <path d="M 184 1050 L 1050 184 L 1104 238 L 238 1104 Z" fill="#0B3E38" opacity="0.42"/>
+      <path d="M 180 1046 L 1046 180 L 1100 234 L 234 1100 Z" fill="url(#wipe)" opacity="0.98"/>
+      <path d="M 178 1040 L 1040 178" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" opacity="0.48"/>
+      <g fill="none" stroke-linecap="round">
+        <path d="M 254 1082 L 1082 254" stroke="#0F4C45" stroke-width="4" opacity="0.09"/>
+        <path d="M 296 1100 L 1100 296" stroke="#0F4C45" stroke-width="3" opacity="0.07"/>
+      </g>
+    </g>
+
+    <!-- brand label -->
+    <circle cx="512" cy="512" r="112" fill="#FFF8E7" opacity="0.94"/>
+    <circle cx="512" cy="512" r="102" fill="url(#labelCoral)"/>
+    <circle cx="512" cy="512" r="81" fill="none" stroke="#FFE7CB" stroke-opacity="0.5" stroke-width="4"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 482 551 V 473" stroke="#FFF8E7" stroke-width="17"/>
+      <path d="M 482 473 L 542 551" stroke="#FFF8E7" stroke-width="17"/>
+      <path d="M 542 473 V 551" stroke="#FFF8E7" stroke-width="17"/>
+    </g>
+
+    <circle cx="512" cy="512" r="322" fill="none" stroke="#021B1A" stroke-opacity="0.22" stroke-width="3"/>
+  </g>
+
+  <!-- clean sparkles, all inside the 15% safe area -->
+  <use href="#star" x="758" y="174" width="82" height="82" fill="url(#sparkGold)" transform="rotate(10 799 215)"/>
+  <use href="#star" x="812" y="286" width="34" height="34" fill="#41C5A7" opacity="0.9"/>
+  <circle cx="850" cy="244" r="6" fill="#FF8A5F" opacity="0.7"/>
+  <circle cx="758" cy="162" r="7" fill="#41C5A7" opacity="0.55"/>
+  <use href="#star" x="182" y="772" width="32" height="32" fill="#41C5A7" opacity="0.48"/>
+  <circle cx="168" cy="726" r="7" fill="#73D9BE" opacity="0.55"/>
+</svg>

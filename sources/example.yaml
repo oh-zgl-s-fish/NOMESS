@@ -1,0 +1,36 @@
+# Lyra 源规则模板：只展示引擎规则结构，不是可运行规则。
+# 复制到部署机的 sources/<id>.yaml 后填写；真实规则不入 Git。
+# 本文件故意不包含任何具体站点的 URL、路径、参数、字段名、签名常量或 Cookie。
+# 占位符均为 "<...>" / example.invalid；实际配置以 M0/M1 实测为准。
+version: 1
+id: example
+name: "Example source"
+enabled: false                 # 模板永不自动参与运行
+rate_per_sec: 1
+proxy: ""
+base_url: "https://example.invalid"
+allowed_hosts:
+  - example.invalid
+headers: {}
+cookie_ref: ""
+
+# 下面只给出通用动作骨架；没有任何具体规则。
+search:
+  - http:
+      as: search_response
+      method: GET
+      path: "/<search-path>"
+      query:
+        q: "{{ input.title }} {{ input.artist }}"
+  - bind:
+      from: "<response-items-path>"
+      to: candidates
+      fields:
+        provider_id: { from: "<id-field>", as: string }
+        title: { from: "<title-field>" }
+        artists: { from: "<artist-field>", as: list }
+        album: { from: "<album-field>" }
+        duration_ms: { from: "<duration-field>", as: int }
+detail: []
+cover: []
+lyrics: []

@@ -1,0 +1,59 @@
+# NOMESS 配置示例。部署前先复制到部署机并核对路径；
+# 不要把真实 token、Cookie、密钥或包含它们的文件提交到 Git。
+# 本仓库没有部署任何服务，这份文件只是模板。
+
+[server]
+listen = "127.0.0.1:61280"
+allow_non_loopback = false             # explicit opt-in; keep false when behind a proxy
+auto_worker = true
+token_file = "/var/lib/lyra/token"   # 首次启动生成的访问 token；无默认口令
+data_dir = "/var/lib/lyra"
+web_dir = "web"                      # 运行时静态控制台目录；不要暴露到公网
+cookie_secure = false                # 经 HTTPS 反代时改为 true
+session_ttl_hours = 8760
+
+[library]
+roots = ["/srv/music"]               # 只允许这些根目录内的文件
+follow_symlinks = false
+
+[rules]
+dir = "/etc/lyra/sources"            # 实际源规则 YAML 放这里，不入 Git
+secrets_file = "/etc/lyra/secrets.yaml" # 可选的 Cookie/凭据引用文件；不要提交
+
+[write]
+mode = "fill"                        # 自动写入始终只补空
+retain_backups = true
+backup_keep_days = 7
+backup_max_gb = 20
+cover_name = "cover"
+lyrics_sidecar = true
+
+[limits]
+global_rps = 2
+max_parallel_assets = 2              # 当前 worker 单线程，实际并发为 1
+requests_per_run = 200
+json_max_bytes = 2097152
+asset_max_bytes = 10485760
+cache_max_mb = 200
+
+[source_priority]
+routing = "cjk_first"
+tags = ["musicbrainz", "netease", "qq", "kugou", "migu"]
+cover = ["coverartarchive", "netease", "qq", "kugou", "migu"]
+lyrics = ["lrclib", "netease", "qq", "kugou", "migu"]
+
+[sources]
+first_confident_wins = true
+user_agent = "NOMESS/1.0 (https://github.com/zglinus)"
+
+[match]
+auto_score = 0.90
+min_margin = 0.08
+duration_tolerance_ms = 4000
+
+[acoustid]
+enabled = false
+api_key_file = ""
+user_key_file = ""
+fpcalc_path = ""
+min_score = 0.80

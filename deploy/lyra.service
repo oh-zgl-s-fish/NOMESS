@@ -1,0 +1,25 @@
+# Template only. Do not install/enable until the user approves deployment.
+# Paths assume: binary /usr/local/bin/lyra, web shell at /opt/lyra/web,
+# config /etc/lyra/config.toml, data /var/lib/lyra, library /srv/music.
+[Unit]
+Description=Lyra music metadata console
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=lyra
+Group=lyra
+WorkingDirectory=/opt/lyra
+ExecStart=/usr/local/bin/lyra serve --config /etc/lyra/config.toml
+MemoryMax=192M
+CPUQuota=50%
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/lyra /srv/music
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

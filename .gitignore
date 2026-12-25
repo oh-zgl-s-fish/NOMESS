@@ -1,0 +1,29 @@
+# 除示例模板外，所有 YAML 都是部署期配置/本地状态，不入库。
+# 这样源规则无论落在哪个目录都不会被误提交；真实规则只在部署机维护。
+*.yaml
+*.yml
+!example.yaml
+!example.yml
+!*.example.yaml
+!*.example.yml
+
+# 运行时与构建产物
+/data/
+/backups/
+/dist/
+/tmp/
+/preview/
+*.db
+*.db-wal
+*.db-shm
+*.log
+.env
+.env.*
+
+# Python cache
+__pycache__/
+*.pyc
+
+# 本地构建产物
+/lyra
+/nomess

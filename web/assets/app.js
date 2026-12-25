@@ -4593,7 +4593,7 @@ function buildLyricsPanel(rt, data, prefs) {
   const pref = prefs || trackPrefsForPage();
   const lyrics = isObj(data.lyrics) ? data.lyrics : {};
   const panel = h('article', { class: 'panel lyrics-panel' });
-  panel.appendChild(panelHead('Lyrics', '歌词', '显示当前实际生效来源与时间轴状态；自动刮削优先嵌入音频标签，手动保存为同名 .lrc（另存）', null));
+  panel.appendChild(panelHead('Lyrics', '歌词', '显示当前实际生效来源与时间轴状态；自动刮削优先嵌入音频标签；手动“保存”嵌入，“另存”写同名 .lrc', null));
   const meta = h('div', { class: 'lyrics-meta' });
   if (lyrics.state) meta.appendChild(h('span', { class: 'chip', text: 'state=' + lyrics.state }));
   if (lyrics.effective) meta.appendChild(h('span', { class: 'chip', text: '生效=' + lyrics.effective }));
@@ -4619,15 +4619,20 @@ function buildLyricsPanel(rt, data, prefs) {
   const saveBtn = h('button', {
     class: 'btn-primary', type: 'submit', 'data-focus-key': 'lyrics-save',
     disabled: !isWritable(),
-    title: isWritable() ? '保存歌词并写入同名 .lrc' : '服务端报告只读，不能写入'
-  }, '保存歌词并另存');
+    title: isWritable() ? '保存到音频内部标签（嵌入歌词）' : '服务端报告只读，不能写入'
+  }, '保存');
+  const saveAsBtn = h('button', {
+    class: 'btn-ghost', type: 'button', 'data-focus-key': 'lyrics-save-as',
+    disabled: !isWritable(),
+    title: isWritable() ? '另存为同名 .lrc 外部文件' : '服务端报告只读，不能写入'
+  }, '另存');
   actions.appendChild(saveBtn);
-  actions.appendChild(h('span', { class: 'field-note', text: '保存即入队；写入与回读验证由 worker 完成，入队不等于成功。' }));
+  actions.appendChild(saveAsBtn);
+  actions.appendChild(h('span', { class: 'field-note', text: '保存 = 嵌入音频标签；另存 = 写同名 .lrc。均需等待 worker 写入与验证。' }));
   form.appendChild(actions);
 
   rt.forms.lyrics = initialText;
-  form.addEventListener('submit', function (ev) {
-    ev.preventDefault();
+  function submitLyrics(target, btn) {
     if (!isWritable()) { setInlineError(errorBox, '只读模式：服务端报告 writable=false，不能保存歌词。'); return; }
     if (trackJobRunning(rt)) { setInlineError(errorBox, '已有写入任务进行中；请等它结束后再保存。'); return; }
     clearInlineError(errorBox);
@@ -4635,24 +4640,29 @@ function buildLyricsPanel(rt, data, prefs) {
     if (!str(track.file_sig)) { setInlineError(errorBox, '服务端未返回 file_sig，无法提交写入。请重新载入曲目。'); return; }
     const lrc = textarea.value;
     const baselineIds = snapshotHistoryIds(rt);
-    setButtonBusy(saveBtn, true, '正在入队…');
+    setButtonBusy(btn, true, '正在入队…');
     beginTrackAction(
       rt,
       '/api/tracks/' + encodeURIComponent(rt.id) + '/lyrics',
-      { body: { file_sig: track.file_sig, lrc } },
+      { body: { file_sig: track.file_sig, lrc, target } },
       { kind: 'lyrics', candidateId: null },
       baselineIds
     ).then(function () {
       rt.forms.lyrics = textarea.value;
-      announce('歌词保存已入队，等待 worker 写入与验证。');
+      announce(target === 'embedded' ? '歌词保存已入队，将嵌入音频标签。' : '歌词另存已入队，将写入同名 .lrc。');
     }).catch(function (err) {
       if (err && err.name === 'AbortError') return;
       if (handleFailure(err)) return;
       showInlineError(errorBox, err, rt);
     }).finally(function () {
-      if (saveBtn.isConnected) setButtonBusy(saveBtn, false);
+      if (btn.isConnected) setButtonBusy(btn, false);
     });
+  }
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    submitLyrics('embedded', saveBtn);
   });
+  saveAsBtn.addEventListener('click', function () { submitLyrics('sidecar', saveAsBtn); });
   panel.appendChild(form);
   return panel;
 }
@@ -4661,7 +4671,7 @@ function buildCoverPanel(rt, data, prefs) {
   const pref = prefs || trackPrefsForPage();
   const cover = isObj(data.cover) ? data.cover : {};
   const panel = h('article', { class: 'panel' });
-  panel.appendChild(panelHead('Cover', '封面', '外部 cover.* 优先于内嵌；自动刮削优先嵌入音频标签，手动上传另存为专辑目录 cover.*', null));
+  panel.appendChild(panelHead('Cover', '封面', '外部 cover.* 优先于内嵌；自动刮削优先嵌入音频标签；手动“保存”嵌入，“另存”写专辑目录 cover.*', null));
   const frame = h('div', { class: 'cover-frame cover-size-' + pref.cover_size });
   const safeUrl = safeApiMediaUrl(cover.url);
   if (safeUrl && cover.state !== 'missing') {
@@ -4699,13 +4709,19 @@ function buildCoverPanel(rt, data, prefs) {
   const saveBtn = h('button', {
     class: 'btn-primary', type: 'submit', 'data-focus-key': 'cover-save',
     disabled: !isWritable(),
-    title: isWritable() ? '上传封面并写入' : '服务端报告只读，不能写入'
-  }, '上传封面并另存');
+    title: isWritable() ? '上传并保存到音频内部标签（嵌入封面）' : '服务端报告只读，不能写入'
+  }, '保存');
+  const saveAsBtn = h('button', {
+    class: 'btn-ghost', type: 'button', 'data-focus-key': 'cover-save-as',
+    disabled: !isWritable(),
+    title: isWritable() ? '上传并另存为专辑目录 cover.* 外部文件' : '服务端报告只读，不能写入'
+  }, '另存');
   actions.appendChild(saveBtn);
+  actions.appendChild(saveAsBtn);
+  actions.appendChild(h('span', { class: 'field-note', text: '保存 = 嵌入音频标签；另存 = 写专辑目录 cover.*。均需等待 worker 写入与验证。' }));
   form.appendChild(actions);
 
-  form.addEventListener('submit', function (ev) {
-    ev.preventDefault();
+  function submitCover(target, btn) {
     if (!isWritable()) { setInlineError(errorBox, '只读模式：服务端报告 writable=false，不能写入封面。'); return; }
     if (trackJobRunning(rt)) { setInlineError(errorBox, '已有写入任务进行中；请等它结束后再上传。'); return; }
     clearInlineError(errorBox);
@@ -4720,8 +4736,9 @@ function buildCoverPanel(rt, data, prefs) {
     const formData = new FormData();
     formData.append('cover', file, file.name);
     if (str(track.file_sig)) formData.append('file_sig', track.file_sig);
+    formData.append('target', target);
     const baselineIds = snapshotHistoryIds(rt);
-    setButtonBusy(saveBtn, true, '正在上传…');
+    setButtonBusy(btn, true, '正在上传…');
     beginTrackAction(
       rt,
       '/api/tracks/' + encodeURIComponent(rt.id) + '/cover',
@@ -4730,15 +4747,20 @@ function buildCoverPanel(rt, data, prefs) {
       baselineIds
     ).then(function () {
       fileInput.value = '';
-      announce('封面上传已入队，等待 worker 写入与验证。');
+      announce(target === 'embedded' ? '封面保存已入队，将嵌入音频标签。' : '封面另存已入队，将写入专辑目录 cover.*。');
     }).catch(function (err) {
       if (err && err.name === 'AbortError') return;
       if (handleFailure(err)) return;
       showInlineError(errorBox, err, rt);
     }).finally(function () {
-      if (saveBtn.isConnected) setButtonBusy(saveBtn, false);
+      if (btn.isConnected) setButtonBusy(btn, false);
     });
+  }
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    submitCover('embedded', saveBtn);
   });
+  saveAsBtn.addEventListener('click', function () { submitCover('sidecar', saveAsBtn); });
   panel.appendChild(form);
   return panel;
 }
@@ -4952,15 +4974,24 @@ function buildCandidateCard(rt, candidate, tagMap, ordinal, sourceOrdinal) {
     actions.appendChild(acceptAllBtn);
   }
   let acceptMediaBtn = null;
+  let acceptMediaAsBtn = null;
   if (kind === 'cover' || kind === 'lyrics') {
     acceptMediaBtn = h('button', {
       class: 'btn-primary btn-sm', type: 'button',
       'data-focus-key': 'cand-accept-media-' + cardId,
       disabled: !writable || cidMissing,
-      title: writable ? '接受该' + (kind === 'cover' ? '封面' : '歌词') + '候选；worker 会重新取数并验证' : '服务端报告只读，不能提交候选'
-    }, '接受' + (kind === 'cover' ? '封面' : '歌词'));
-    acceptMediaBtn.addEventListener('click', function () { doAccept([kind], acceptMediaBtn); });
+      title: writable ? '保存该' + (kind === 'cover' ? '封面' : '歌词') + '候选到音频内部标签' : '服务端报告只读，不能提交候选'
+    }, '保存');
+    acceptMediaBtn.addEventListener('click', function () { doAccept([kind], acceptMediaBtn, 'embedded'); });
+    acceptMediaAsBtn = h('button', {
+      class: 'btn-ghost btn-sm', type: 'button',
+      'data-focus-key': 'cand-accept-media-as-' + cardId,
+      disabled: !writable || cidMissing,
+      title: writable ? '另存该' + (kind === 'cover' ? '封面' : '歌词') + '候选为外部文件' : '服务端报告只读，不能提交候选'
+    }, '另存');
+    acceptMediaAsBtn.addEventListener('click', function () { doAccept([kind], acceptMediaAsBtn, 'sidecar'); });
     actions.appendChild(acceptMediaBtn);
+    actions.appendChild(acceptMediaAsBtn);
   }
   const reasonInput = h('input', {
     class: 'input reject-reason', type: 'text', placeholder: '拒绝原因（可选）',
@@ -4989,6 +5020,7 @@ function buildCandidateCard(rt, candidate, tagMap, ordinal, sourceOrdinal) {
     }
     if (acceptAllBtn) acceptAllBtn.disabled = !writable || cidMissing || !hardGates || fieldKeys.length === 0;
     if (acceptMediaBtn) acceptMediaBtn.disabled = !writable || cidMissing;
+    if (acceptMediaAsBtn) acceptMediaAsBtn.disabled = !writable || cidMissing;
     rejectBtn.disabled = !writable || cidMissing || alreadyRejected;
   }
   checkboxes.forEach(function (c) { c.input.addEventListener('change', syncButtons); });
@@ -5001,17 +5033,19 @@ function buildCandidateCard(rt, candidate, tagMap, ordinal, sourceOrdinal) {
     return true;
   }
 
-  async function doAccept(list, sourceBtn) {
+  async function doAccept(list, sourceBtn, target) {
     if (!guardStatus()) return;
     if (!list.length) { setCandidateStatus(statusEl, '请先选择要接受的字段。', 'danger'); return; }
     const baselineIds = snapshotHistoryIds(rt);
     if (sourceBtn) { sourceBtn.disabled = true; sourceBtn.setAttribute('aria-busy', 'true'); }
     setCandidateStatus(statusEl, '正在入队…', '');
     try {
+      const payload = { candidate_id: cid, accept: list };
+      if (target) payload.target = target;
       const job = await beginTrackAction(
         rt,
         '/api/tracks/' + encodeURIComponent(rt.id) + '/decision',
-        { body: { candidate_id: cid, accept: list } },
+        { body: payload },
         { kind: 'accept', candidateId: cid },
         baselineIds
       );

@@ -44,7 +44,7 @@ lyrics = ["lrclib", "netease", "qq", "kugou", "migu"]
 
 [sources]
 first_confident_wins = true
-user_agent = "NOMESS/1.0 (https://github.com/zglinus)"
+user_agent = "NOMESS/1.1 (https://github.com/zglinus)"
 
 [match]
 auto_score = 0.90

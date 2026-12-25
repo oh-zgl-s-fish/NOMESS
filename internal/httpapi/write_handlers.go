@@ -166,6 +166,7 @@ func (s *Server) handleLyricsPost(w http.ResponseWriter, r *http.Request, _ sess
 	var req struct {
 		FileSig string `json:"file_sig"`
 		LRC     string `json:"lrc"`
+		Target  string `json:"target"`
 	}
 	if err := decodeJSON(w, r, &req, 2<<20); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid_json", err.Error())
@@ -191,7 +192,15 @@ func (s *Server) handleLyricsPost(w http.ResponseWriter, r *http.Request, _ sess
 		writeErr(w, http.StatusBadRequest, "lyrics_no_timeline", "lyrics must contain at least one [mm:ss] timestamp")
 		return
 	}
-	payload, _ := json.Marshal(map[string]any{"track_id": id, "file_sig": req.FileSig, "action": "lyrics", "lrc": req.LRC})
+	target := strings.ToLower(strings.TrimSpace(req.Target))
+	if target == "" {
+		target = "sidecar"
+	}
+	if target != "embedded" && target != "sidecar" {
+		writeErr(w, http.StatusBadRequest, "invalid_target", "target must be embedded or sidecar")
+		return
+	}
+	payload, _ := json.Marshal(map[string]any{"track_id": id, "file_sig": req.FileSig, "action": "lyrics", "lrc": req.LRC, "target": target})
 	job, started, err := s.enqueue(r.Context(), "lyrics", string(payload), 20, "web")
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "enqueue_failed", err.Error())
@@ -237,6 +246,14 @@ func (s *Server) handleCoverPost(w http.ResponseWriter, r *http.Request, _ sessi
 		writeErr(w, http.StatusConflict, "file_changed", "文件已变化，请刷新")
 		return
 	}
+	target := strings.ToLower(strings.TrimSpace(r.FormValue("target")))
+	if target == "" {
+		target = "sidecar"
+	}
+	if target != "embedded" && target != "sidecar" {
+		writeErr(w, http.StatusBadRequest, "invalid_target", "target must be embedded or sidecar")
+		return
+	}
 	if err := os.MkdirAll(s.Cfg.UploadDir(), 0o700); err != nil {
 		writeErr(w, http.StatusInternalServerError, "upload_dir", "cannot create upload directory")
 		return
@@ -257,7 +274,7 @@ func (s *Server) handleCoverPost(w http.ResponseWriter, r *http.Request, _ sessi
 		name = filepath.Base(header.Filename)
 	}
 	payload, _ := json.Marshal(map[string]any{"track_id": id, "file_sig": fileSig, "action": "cover", "upload_id": uploadID,
-		"filename": name, "content_type": header.Header.Get("Content-Type")})
+		"filename": name, "content_type": header.Header.Get("Content-Type"), "target": target})
 	job, started, err := s.enqueue(r.Context(), "cover", string(payload), 20, "web")
 	if err != nil {
 		_ = os.Remove(upath)
@@ -360,6 +377,7 @@ func (s *Server) handleDecision(w http.ResponseWriter, r *http.Request, _ sessio
 		Accept      []string `json:"accept"`
 		Reject      bool     `json:"reject"`
 		Reason      string   `json:"reason"`
+		Target      string   `json:"target"`
 	}
 	if err := decodeJSON(w, r, &req, 64<<10); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid_json", err.Error())
@@ -395,6 +413,17 @@ func (s *Server) handleDecision(w http.ResponseWriter, r *http.Request, _ sessio
 		payload["decision"] = "reject"
 		payload["reason"] = req.Reason
 	} else {
+		if c.Kind == "cover" || c.Kind == "lyrics" {
+			target := strings.ToLower(strings.TrimSpace(req.Target))
+			if target == "" {
+				target = "sidecar"
+			}
+			if target != "embedded" && target != "sidecar" {
+				writeErr(w, http.StatusBadRequest, "invalid_target", "target must be embedded or sidecar")
+				return
+			}
+			payload["target"] = target
+		}
 		var detail struct {
 			Fields map[string]any `json:"fields"`
 		}

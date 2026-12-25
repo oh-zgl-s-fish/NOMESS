@@ -272,6 +272,7 @@ func (w *Worker) jobLyrics(ctx context.Context, j catalog.Job) (jobResult, error
 		TrackID int64  `json:"track_id"`
 		FileSig string `json:"file_sig"`
 		LRC     string `json:"lrc"`
+		Target  string `json:"target"`
 	}
 	if err := json.Unmarshal([]byte(j.PayloadJSON), &p); err != nil {
 		return jobResult{}, fmt.Errorf("invalid lyrics payload: %w", err)
@@ -282,7 +283,8 @@ func (w *Worker) jobLyrics(ctx context.Context, j catalog.Job) (jobResult, error
 	_ = w.Store.SetJobState(ctx, j.ID, "verifying", "")
 	res, err := w.Writer.Apply(ctx, writer.Request{
 		TrackID: p.TrackID, ExpectedFileSig: p.FileSig, Mode: "force",
-		Lyrics: &writer.LyricsInput{Text: p.LRC}, Provider: "", JobID: j.ID, RequestedBy: j.RequestedBy,
+		Lyrics: &writer.LyricsInput{Text: p.LRC}, LyricsTarget: p.Target,
+		Provider: "", JobID: j.ID, RequestedBy: j.RequestedBy,
 	})
 	if err != nil {
 		return writerResult(res), err
@@ -295,6 +297,7 @@ func (w *Worker) jobCover(ctx context.Context, j catalog.Job) (jobResult, error)
 		TrackID  int64  `json:"track_id"`
 		FileSig  string `json:"file_sig"`
 		UploadID string `json:"upload_id"`
+		Target   string `json:"target"`
 	}
 	if err := json.Unmarshal([]byte(j.PayloadJSON), &p); err != nil {
 		return jobResult{}, fmt.Errorf("invalid cover payload: %w", err)
@@ -310,7 +313,8 @@ func (w *Worker) jobCover(ctx context.Context, j catalog.Job) (jobResult, error)
 	_ = w.Store.SetJobState(ctx, j.ID, "verifying", "")
 	res, err := w.Writer.Apply(ctx, writer.Request{
 		TrackID: p.TrackID, ExpectedFileSig: p.FileSig, Mode: "force",
-		Cover: &writer.CoverInput{Data: data}, Provider: "", JobID: j.ID, RequestedBy: j.RequestedBy,
+		Cover: &writer.CoverInput{Data: data}, CoverTarget: p.Target,
+		Provider: "", JobID: j.ID, RequestedBy: j.RequestedBy,
 	})
 	if err != nil {
 		return writerResult(res), err
@@ -405,6 +409,7 @@ func (w *Worker) jobDecision(ctx context.Context, j catalog.Job) (jobResult, err
 		Decision    string   `json:"decision"`
 		Accept      []string `json:"accept"`
 		Reason      string   `json:"reason"`
+		Target      string   `json:"target"`
 	}
 	if err := json.Unmarshal([]byte(j.PayloadJSON), &p); err != nil {
 		return jobResult{}, fmt.Errorf("invalid decision payload: %w", err)
@@ -438,7 +443,7 @@ func (w *Worker) jobDecision(ctx context.Context, j catalog.Job) (jobResult, err
 		if len(p.Accept) != 1 || p.Accept[0] != c.Kind {
 			return jobResult{}, fmt.Errorf("invalid_fields: expected %s", c.Kind)
 		}
-		return w.acceptMediaCandidate(ctx, j, c)
+		return w.acceptMediaCandidate(ctx, j, c, p.Target)
 	}
 	// Hard gates guard automatic writes and the browser's "accept all"
 	// affordance. Explicit per-field review acceptance is an override; field
@@ -487,7 +492,7 @@ func (w *Worker) jobDecision(ctx context.Context, j catalog.Job) (jobResult, err
 // candidate was produced by a source chain, so the provider rule is loaded
 // again and asked for the final asset/lyric text. It still goes through the
 // writer's backup/verify/rollback path; no tag fields are accepted here.
-func (w *Worker) acceptMediaCandidate(ctx context.Context, j catalog.Job, c catalog.Candidate) (jobResult, error) {
+func (w *Worker) acceptMediaCandidate(ctx context.Context, j catalog.Job, c catalog.Candidate, target string) (jobResult, error) {
 	var detail struct {
 		Fields map[string]any `json:"fields"`
 	}
@@ -516,6 +521,7 @@ func (w *Worker) acceptMediaCandidate(ctx context.Context, j catalog.Job, c cata
 	req := writer.Request{
 		TrackID: c.TrackID, Mode: "force", Provider: c.Provider,
 		CandidateID: c.ID, RuleSHA: c.RuleSHA, JobID: j.ID, RequestedBy: j.RequestedBy,
+		CoverTarget: target, LyricsTarget: target,
 	}
 	switch c.Kind {
 	case "cover":

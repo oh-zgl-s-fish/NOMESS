@@ -1,4 +1,4 @@
-# NOMESS HTTP API contract (v1.0)
+# NOMESS HTTP API contract (v1.1)
 
 This is the contract the Go backend implements for the static SPA in `web/`.
 It is intentionally JSON-only for `/api/*`. All API responses are JSON unless
@@ -28,7 +28,7 @@ Always `200`, including when signed out. Exact fields:
   "csrf": "",
   "notice_ack": false,
   "writable": false,
-  "version": "1.0"
+  "version": "1.1"
 }
 ```
 
@@ -104,7 +104,7 @@ it never follows the filtered result of a list request.
 
 ```json
 {
-  "version": "1.0",
+  "version": "1.1",
   "generated_ns": 1790000000000000000,
   "scanned": true,
   "track_count": 2522,
@@ -212,7 +212,7 @@ only the requested component payloads:
 
 ```json
 {
-  "version": "1.0",
+  "version": "1.1",
   "generated_ns": 1790000000000000000,
   "scanned": true,
   "requested_components": ["kpi", "trend", "sources"],
@@ -440,16 +440,19 @@ repeated by the worker immediately before writing.
 ### `POST /api/tracks/{id}/lyrics`
 
 ```json
-{ "file_sig": "…", "lrc": "[00:00.00]…" }
+{ "file_sig": "…", "lrc": "[00:00.00]…", "target": "embedded" }
 ```
 
-UTF-8 only, non-empty and with at least one timestamp line beforereplacement;
+UTF-8 only, non-empty and with at least one timestamp line before replacement;
 plain text is rejected (`400 lyrics_no_timeline`) rather than saved as a fake
-LRC. `file_sig` mismatch is `409 file_changed`.
+LRC. `file_sig` mismatch is `409 file_changed`. `target` defaults to `sidecar`
+(write the same-name `.lrc`) and also accepts `embedded` (write into the audio
+tag); the web form's `保存` uses `embedded` and `另存` uses `sidecar`.
 
 ### `POST /api/tracks/{id}/cover`
 
-`multipart/form-data`, one file field named `cover`, optional `file_sig`.
+`multipart/form-data`, one file field named `cover`, optional `file_sig` and
+`target` (`embedded` for `保存`, `sidecar` for `另存`).
 JPEG/PNG/WebP only, max 10 MB, magic is checked before the job is queued; SVG
 and HTML are rejected (`415 unsupported_image`). The raw upload is stored in
 the data directory (`uploads/`, mode 0600) until the worker consumes it; it is
@@ -471,7 +474,8 @@ Reject:
 
 The two forms are exclusive. For `tags` candidates `accept` is a non-empty
 subset of tag fields present in the candidate. For `cover` candidates send
-`["cover"]`; for `lyrics` candidates send `["lyrics"]`; the worker reloads the
+`["cover"]`; for `lyrics` candidates send `["lyrics"]`; optional `target` is
+`embedded` (`保存`) or `sidecar` (`另存`, default); the worker reloads the
 provider rule, asks the source for the cover/lyrics and writes through the
 existing backup/verify/rollback path (no tag fields are written). Unknown
 fields are `400 invalid_fields`. Explicit manual accept is not blocked by

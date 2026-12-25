@@ -291,6 +291,33 @@ func TestTrackRejectEnqueuesAndNeedsNotice(t *testing.T) {
 	}
 }
 
+func TestLyricsSaveTargetIsCarriedToJob(t *testing.T) {
+	f := newAPIFixture(t)
+	resp, b := request(t, f.client, "POST", f.http.URL+"/api/login", map[string]any{"token": f.token}, nil)
+	if resp.StatusCode != 200 {
+		t.Fatal("login failed")
+	}
+	csrf := decodeMap(t, b)["csrf"].(string)
+	resp, b = request(t, f.client, "POST", f.http.URL+"/api/notice/accept", map[string]any{"accept": true}, map[string]string{"X-CSRF-Token": csrf})
+	if resp.StatusCode != 200 {
+		t.Fatalf("notice accept=%d", resp.StatusCode)
+	}
+	resp, b = request(t, f.client, "POST", f.http.URL+"/api/tracks/"+itoa(f.track.ID)+"/lyrics", map[string]any{
+		"file_sig": f.track.FileSig, "lrc": "[00:00.00]line\n", "target": "embedded",
+	}, map[string]string{"X-CSRF-Token": csrf})
+	if resp.StatusCode != 202 {
+		t.Fatalf("lyrics status=%d body=%s", resp.StatusCode, b)
+	}
+	jobID := int64(decodeMap(t, b)["job_id"].(float64))
+	j, err := f.store.GetJob(context.Background(), jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(j.PayloadJSON, `"target":"embedded"`) {
+		t.Fatalf("lyrics job payload=%s", j.PayloadJSON)
+	}
+}
+
 func TestStatsSQLAndGlobalScannedFlag(t *testing.T) {
 	f := newAPIFixture(t)
 	resp, b := request(t, f.client, "POST", f.http.URL+"/api/login", map[string]any{"token": f.token}, nil)

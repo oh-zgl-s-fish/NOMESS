@@ -1299,6 +1299,22 @@ func (s *Store) UpdateTrackFileFacts(ctx context.Context, trackID int64, fileSig
 	return err
 }
 
+// UpdateTrackEmbeddedFact refreshes effective cover/lyrics state after an
+// embedded asset is written into the audio tag. Sidecar presence continues to
+// win when both exist, matching the scanner/UI priority.
+func (s *Store) UpdateTrackEmbeddedFact(ctx context.Context, trackID int64, kind string, present bool) error {
+	if kind == "cover" {
+		_, err := s.db.ExecContext(ctx, `UPDATE tracks SET cover_embedded=?,
+			cover_state=CASE WHEN cover_external=1 THEN 'external' WHEN ?=1 THEN 'embedded' ELSE 'missing' END WHERE id=?`,
+			boolInt(present), boolInt(present), trackID)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE tracks SET lyrics_embedded=?,lyrics_plain=0,
+		lyrics_state=CASE WHEN lyrics_external=1 THEN 'external' WHEN ?=1 THEN 'embedded' ELSE 'missing' END WHERE id=?`,
+		boolInt(present), boolInt(present), trackID)
+	return err
+}
+
 // UpdateTrackSidecarFact refreshes effective cover/lyrics state after a
 // sidecar is written or removed. Embedded facts remain authoritative for the
 // fallback state.
@@ -1347,7 +1363,7 @@ func (s *Store) RejectTrack(ctx context.Context, trackID int64, reason string) e
 	if _, err := tx.ExecContext(ctx, `UPDATE candidates SET rejected=1,reject_reason=? WHERE track_id=? AND rejected=0`, reason, trackID); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE tracks SET auto_suppressed=1,state='needs_review',state_reason='track_rejected' WHERE id=?`, trackID)
+	res, err := tx.ExecContext(ctx, `UPDATE tracks SET auto_suppressed=1,state='blacklisted',state_reason='track_rejected' WHERE id=?`, trackID)
 	if err != nil {
 		return err
 	}

@@ -77,6 +77,44 @@ func (w *Writer) recordDecisions(ctx context.Context, req Request, ops []*fileOp
 					BackupRef: string(ref), RunID: req.RunID,
 				})
 			}
+			if op.embed.cover != nil {
+				cprovider, ccandidate, crule := req.CoverProvider, req.CoverCandidateID, req.CoverRuleSHA
+				if cprovider == "" {
+					cprovider = provider
+				}
+				if ccandidate == 0 {
+					ccandidate = candidateID
+				}
+				if crule == "" {
+					crule = ruleSHA
+				}
+				batch = append(batch, catalog.Decision{
+					TrackID: req.TrackID, Action: "cover", Field: "cover",
+					OldValue: op.before.CoverHash, NewValue: sha256Hex(op.embed.cover),
+					Provider: cprovider, CandidateID: ccandidate, RuleSHA: crule,
+					AppliedNS: now, VerifyState: verifyState, VerifyDetail: detail,
+					BackupRef: string(ref), RunID: req.RunID,
+				})
+			}
+			if op.embed.lyricsSet {
+				lprovider, lcandidate, lrule := req.LyricsProvider, req.LyricsCandidateID, req.LyricsRuleSHA
+				if lprovider == "" {
+					lprovider = provider
+				}
+				if lcandidate == 0 {
+					lcandidate = candidateID
+				}
+				if lrule == "" {
+					lrule = ruleSHA
+				}
+				batch = append(batch, catalog.Decision{
+					TrackID: req.TrackID, Action: "lyrics", Field: "lyrics",
+					OldValue: op.before.Lyrics, NewValue: op.embed.lyrics,
+					Provider: lprovider, CandidateID: lcandidate, RuleSHA: lrule,
+					AppliedNS: now, VerifyState: verifyState, VerifyDetail: detail,
+					BackupRef: string(ref), RunID: req.RunID,
+				})
+			}
 		case "cover", "lyrics":
 			oldv := op.oldSHA
 			if !op.original {

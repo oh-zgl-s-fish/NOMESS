@@ -174,6 +174,8 @@ func (w *Worker) processJob(ctx context.Context, j catalog.Job) (jobResult, erro
 		return w.jobDecision(ctx, j)
 	case "track_reject":
 		return w.jobTrackReject(ctx, j)
+	case "track_reject_batch":
+		return w.jobTrackRejectBatch(ctx, j)
 	case "undo":
 		return w.jobUndo(ctx, j)
 	default:
@@ -348,6 +350,36 @@ func (w *Worker) jobTrackReject(ctx context.Context, j catalog.Job) (jobResult, 
 	return jobResult{TrackID: p.TrackID, Decision: "rejected", Result: map[string]any{"scope": "track", "auto_suppressed": true}}, nil
 }
 
+// jobTrackRejectBatch applies the same review-only rejection to a selected set
+// of tracks. Partial success is reported honestly; no audio is touched.
+func (w *Worker) jobTrackRejectBatch(ctx context.Context, j catalog.Job) (jobResult, error) {
+	var p struct {
+		TrackIDs []int64 `json:"track_ids"`
+		Reason   string  `json:"reason"`
+	}
+	if err := json.Unmarshal([]byte(j.PayloadJSON), &p); err != nil {
+		return jobResult{}, fmt.Errorf("invalid track_reject_batch payload: %w", err)
+	}
+	if len(p.TrackIDs) == 0 {
+		return jobResult{}, errors.New("track_ids_required")
+	}
+	rejected := 0
+	missing := []int64{}
+	for _, id := range p.TrackIDs {
+		if err := w.Store.RejectTrack(ctx, id, p.Reason); err != nil {
+			if errors.Is(err, catalog.ErrNotFound) {
+				missing = append(missing, id)
+				continue
+			}
+			return jobResult{}, err
+		}
+		rejected++
+	}
+	return jobResult{Decision: "rejected", Result: map[string]any{
+		"scope": "track_batch", "requested": len(p.TrackIDs), "rejected": rejected, "missing": missing,
+	}}, nil
+}
+
 func (w *Worker) jobUndo(ctx context.Context, j catalog.Job) (jobResult, error) {
 	var p struct {
 		TrackID    int64 `json:"track_id"`
@@ -391,7 +423,7 @@ func (w *Worker) jobDecision(ctx context.Context, j catalog.Job) (jobResult, err
 		// A rejection is a review decision, not just a hidden row. Park the
 		// track so the scheduled auto-scrape will not keep searching/writing
 		// it; manual per-field candidate search and acceptance remain available.
-		if err := w.Store.UpdateTrackState(ctx, p.TrackID, "needs_review", "candidate_rejected"); err != nil {
+		if err := w.Store.UpdateTrackState(ctx, p.TrackID, "blacklisted", "candidate_rejected"); err != nil {
 			return jobResult{}, err
 		}
 		return jobResult{TrackID: p.TrackID, CandidateID: c.ID, Decision: "rejected"}, nil

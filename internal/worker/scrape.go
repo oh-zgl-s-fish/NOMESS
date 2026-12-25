@@ -274,7 +274,7 @@ func (w *Worker) missingCandidateFields(ctx context.Context, item catalog.TrackI
 
 func (w *Worker) scrapeOne(ctx context.Context, item catalog.TrackItem, rts []*providerRuntime, prio priority.Resolved, budget *providers.Budget, aid *acoustid.Client) (bool, error) {
 	if blocked, _ := w.Store.TrackAutoBlocked(ctx, item.ID); blocked {
-		_ = w.Store.UpdateTrackState(ctx, item.ID, "needs_review", "candidate_rejected")
+		_ = w.Store.UpdateTrackState(ctx, item.ID, "blacklisted", "candidate_rejected")
 		return false, nil
 	}
 	local := match.Local{Title: item.Title, Artists: item.Artists, Album: item.Album, DurationMS: item.DurationMS}
@@ -640,6 +640,9 @@ func (w *Worker) autoWrite(ctx context.Context, item catalog.TrackItem, rts []*p
 	req := writer.Request{
 		TrackID: item.ID, Mode: "fill", Fields: fields, Provider: rt.rule.ID,
 		CandidateID: st.candidateID, RuleSHA: rt.rule.SHA, RunID: 0, RequestedBy: "worker",
+		// Automatic writes prefer in-file tags/media; explicit manual actions
+		// remain the "save separately" path for cover.* and .lrc sidecars.
+		CoverTarget: "embedded", LyricsTarget: "embedded",
 	}
 	input := providers.SearchInput{Title: local.Title, Artist: strings.Join(local.Artists, " "), Album: local.Album, DurationMS: local.DurationMS, TrackID: item.ID}
 	if strings.TrimSpace(input.Title) == "" {

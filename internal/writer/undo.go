@@ -95,7 +95,11 @@ func (w *Writer) Undo(ctx context.Context, req UndoRequest) (Result, error) {
 			_ = w.Store.MarkDecisionsUndoneByBackup(ctx, d.BackupRef)
 			_ = w.Store.MarkDecisionUndone(ctx, d.ID)
 			if d.Action == "cover" || d.Action == "lyrics" {
-				_ = w.Store.UpdateTrackSidecarFact(ctx, req.TrackID, d.Action, false)
+				if man.Target == audioPath {
+					_ = w.Store.UpdateTrackEmbeddedFact(ctx, req.TrackID, d.Action, false)
+				} else {
+					_ = w.Store.UpdateTrackSidecarFact(ctx, req.TrackID, d.Action, false)
+				}
 				if d.Action == "cover" {
 					_ = w.Store.RecalcAlbums(ctx)
 				}
@@ -130,7 +134,11 @@ func (w *Writer) Undo(ctx context.Context, req UndoRequest) (Result, error) {
 				}
 				w.restoreTagsFromLedger(ctx, req.TrackID, d.BackupRef)
 			} else {
-				_ = w.Store.UpdateTrackSidecarFact(ctx, req.TrackID, d.Action, true)
+				if man.Target == audioPath {
+					_ = w.Store.UpdateTrackEmbeddedFact(ctx, req.TrackID, d.Action, false)
+				} else {
+					_ = w.Store.UpdateTrackSidecarFact(ctx, req.TrackID, d.Action, true)
+				}
 				if d.Action == "cover" {
 					_ = w.Store.RecalcAlbums(ctx)
 				}

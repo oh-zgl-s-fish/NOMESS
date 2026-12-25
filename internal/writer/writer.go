@@ -79,6 +79,8 @@ type Request struct {
 	Fields            map[string][]string
 	Cover             *CoverInput
 	Lyrics            *LyricsInput
+	CoverTarget       string // embedded | sidecar (empty = sidecar)
+	LyricsTarget      string // embedded | sidecar (empty = sidecar)
 	Provider          string
 	CandidateID       int64
 	RuleSHA           string
@@ -117,6 +119,7 @@ type fileOp struct {
 	uid, gid        int
 	temp            string
 	changes         map[string][]string // tags only
+	embed           embeddedMedia       // optional in-file cover/lyrics
 	oldSources      map[string]string
 	before          snapshot
 	coverExt        string
@@ -269,26 +272,7 @@ func (w *Writer) Apply(ctx context.Context, req Request) (Result, error) {
 		changes[field] = nv
 	}
 	var ops []*fileOp
-	if len(changes) > 0 {
-		info, err := os.Lstat(audioPath)
-		if err != nil {
-			return res, opErr(KindFileChanged, err.Error())
-		}
-		full, err := sha256File(audioPath)
-		if err != nil {
-			return res, opErr(KindBackupFailed, "hash audio: "+err.Error())
-		}
-		ah, ahErr := audio.AudioHash(audioPath)
-		if ahErr != nil {
-			return res, opErr(KindUnsupported, "audio-region hash: "+ahErr.Error())
-		}
-		uid, gid := owner(info)
-		ops = append(ops, &fileOp{
-			kind: "tag", target: audioPath, audioPath: audioPath, original: true,
-			oldSHA: full, audioBefore: ah, audioHashBefore: ah, mode: info.Mode().Perm(),
-			uid: uid, gid: gid, changes: changes, oldSources: oldSources, before: before,
-		})
-	}
+	embed := embeddedMedia{}
 	// Plan cover.
 	if req.Cover != nil {
 		ext, err := validateImage(req.Cover.Data)
@@ -307,6 +291,9 @@ func (w *Writer) Apply(ctx context.Context, req Request) (Result, error) {
 		if req.Mode == "fill" && (before.EmbeddedCover || existingAny != "") {
 			// Automatic scraping only fills an empty cover. Navidrome already
 			// sees the embedded/external cover; do not create an overriding one.
+		} else if useEmbedded(req.CoverTarget, format) {
+			embed.cover = append([]byte(nil), req.Cover.Data...)
+			embed.coverMIME = coverMIME(ext)
 		} else {
 			target := existing
 			if target == "" {
@@ -345,10 +332,6 @@ func (w *Writer) Apply(ctx context.Context, req Request) (Result, error) {
 	// Plan lyrics.
 	if req.Lyrics != nil {
 		text := req.Lyrics.Text
-		if !strings.HasSuffix(text, "\n") {
-			// Keep the exact requested content; do not silently append. LRC
-			// verification compares exact bytes.
-		}
 		if len(text) > 2<<20 {
 			return res, opErr(KindInvalid, "lyrics too large")
 		}
@@ -360,6 +343,9 @@ func (w *Writer) Apply(ctx context.Context, req Request) (Result, error) {
 		existing, _ := findLyrics(dir, base)
 		if req.Mode == "fill" && (before.Lyrics != "" || existing != "") {
 			// Existing embedded or sidecar lyrics are never overwritten by auto.
+		} else if useEmbedded(req.LyricsTarget, format) {
+			embed.lyrics = text
+			embed.lyricsSet = true
 		} else {
 			target := existing
 			if target == "" {
@@ -392,6 +378,27 @@ func (w *Writer) Apply(ctx context.Context, req Request) (Result, error) {
 				ops = append(ops, op)
 			}
 		}
+	}
+	// One in-file tag operation carries text tags plus any embedded media.
+	if len(changes) > 0 || embed.cover != nil || embed.lyricsSet {
+		info, err := os.Lstat(audioPath)
+		if err != nil {
+			return res, opErr(KindFileChanged, err.Error())
+		}
+		full, err := sha256File(audioPath)
+		if err != nil {
+			return res, opErr(KindBackupFailed, "hash audio: "+err.Error())
+		}
+		ah, ahErr := audio.AudioHash(audioPath)
+		if ahErr != nil {
+			return res, opErr(KindUnsupported, "audio-region hash: "+ahErr.Error())
+		}
+		uid, gid := owner(info)
+		ops = append(ops, &fileOp{
+			kind: "tag", target: audioPath, audioPath: audioPath, original: true,
+			oldSHA: full, audioBefore: ah, audioHashBefore: ah, mode: info.Mode().Perm(),
+			uid: uid, gid: gid, changes: changes, embed: embed, oldSources: oldSources, before: before,
+		})
 	}
 	if len(ops) == 0 {
 		res.VerifyState = "verified"
@@ -515,6 +522,12 @@ func (w *Writer) Apply(ctx context.Context, req Request) (Result, error) {
 	for _, op := range ops {
 		switch op.kind {
 		case "tag":
+			if op.embed.cover != nil {
+				_ = w.Store.UpdateTrackEmbeddedFact(ctx, req.TrackID, "cover", true)
+			}
+			if op.embed.lyricsSet {
+				_ = w.Store.UpdateTrackEmbeddedFact(ctx, req.TrackID, "lyrics", true)
+			}
 			for field, vals := range op.changes {
 				src := req.Provider
 				if src == "" {
@@ -555,6 +568,21 @@ func (w *Writer) Apply(ctx context.Context, req Request) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+func useEmbedded(target string, format audio.Format) bool {
+	return target == "embedded" && (format == audio.FLAC || format == audio.MP3)
+}
+
+func coverMIME(ext string) string {
+	switch strings.ToLower(ext) {
+	case "png":
+		return "image/png"
+	case "webp":
+		return "image/webp"
+	default:
+		return "image/jpeg"
+	}
 }
 
 func (w *Writer) coverName() string {

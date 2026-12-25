@@ -499,3 +499,46 @@ func TestUndoRestoresEditedFieldAndItsOriginalSource(t *testing.T) {
 		t.Fatalf("undo did not restore tag value/source: %+v", tags)
 	}
 }
+
+func TestEmbeddedCoverAndLyricsDoNotWriteSidecars(t *testing.T) {
+	for _, ext := range []string{"flac", "mp3"} {
+		t.Run(ext, func(t *testing.T) {
+			f := newFixture(t, ext, map[string][]string{"TITLE": {"Song"}})
+			res, err := f.writer().Apply(context.Background(), Request{
+				TrackID: f.id, Mode: "force", CoverTarget: "embedded", LyricsTarget: "embedded",
+				Cover:  &CoverInput{Data: testutil.PNGBytes()},
+				Lyrics: &LyricsInput{Text: "[00:01.00]line\n"},
+			})
+			if err != nil {
+				t.Fatalf("embedded apply: %v (res=%+v)", err, res)
+			}
+			if res.VerifyState != "verified" {
+				t.Fatalf("embedded verify=%+v", res)
+			}
+			snap, err := readSnapshot(f.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !snap.EmbeddedCover || snap.CoverHash != sha256Hex(testutil.PNGBytes()) {
+				t.Fatalf("embedded cover missing/not exact: %+v", snap)
+			}
+			if strings.TrimSpace(snap.Lyrics) != "[00:01.00]line" {
+				t.Fatalf("embedded lyrics=%q", snap.Lyrics)
+			}
+			dir := filepath.Dir(f.path)
+			if _, err := os.Stat(filepath.Join(dir, "cover.png")); !os.IsNotExist(err) {
+				t.Fatalf("unexpected sidecar cover: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "01.lrc")); !os.IsNotExist(err) {
+				t.Fatalf("unexpected sidecar lyrics: %v", err)
+			}
+			tr, err := f.store.GetTrack(context.Background(), f.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tr.CoverEmbedded || !tr.LyricsEmbedded {
+				t.Fatalf("DB embedded facts not refreshed: cover=%v lyrics=%v", tr.CoverEmbedded, tr.LyricsEmbedded)
+			}
+		})
+	}
+}

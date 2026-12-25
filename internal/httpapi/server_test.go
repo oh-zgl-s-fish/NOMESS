@@ -277,6 +277,18 @@ func TestTrackRejectEnqueuesAndNeedsNotice(t *testing.T) {
 	if j.Kind != "track_reject" {
 		t.Fatalf("job kind=%s", j.Kind)
 	}
+	resp, b = request(t, f.client, "POST", f.http.URL+"/api/tracks/reject", map[string]any{"track_ids": []int64{f.track.ID}}, map[string]string{"X-CSRF-Token": csrf})
+	if resp.StatusCode != 202 {
+		t.Fatalf("batch reject status=%d body=%s", resp.StatusCode, b)
+	}
+	batchID := int64(decodeMap(t, b)["job_id"].(float64))
+	bj, err := f.store.GetJob(context.Background(), batchID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bj.Kind != "track_reject_batch" {
+		t.Fatalf("batch job kind=%s", bj.Kind)
+	}
 }
 
 func TestStatsSQLAndGlobalScannedFlag(t *testing.T) {

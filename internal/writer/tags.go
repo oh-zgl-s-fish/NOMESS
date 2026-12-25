@@ -1,8 +1,11 @@
 package writer
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
 	"os"
 	"strconv"
 	"strings"
@@ -25,6 +28,7 @@ type snapshot struct {
 	DiscNumber    string
 	Lyrics        string
 	EmbeddedCover bool
+	CoverHash     string
 }
 
 func (s snapshot) values(field string) []string {
@@ -94,7 +98,10 @@ func readSnapshot(path string) (snapshot, error) {
 			}
 		}
 		s.Lyrics = strings.TrimSpace(m.Lyrics())
-		s.EmbeddedCover = m.Picture() != nil
+		if pic := m.Picture(); pic != nil {
+			s.EmbeddedCover = true
+			s.CoverHash = sha256Hex(pic.Data)
+		}
 	} else if terr != nil && !errors.Is(terr, tag.ErrNoTagsFound) {
 		// Malformed metadata is a verification failure; do not guess values.
 		return s, terr
@@ -155,9 +162,13 @@ func flacSnapshot(path string) (snapshot, error) {
 		return snapshot{}, err
 	}
 	cs := map[string][]string{}
+	coverHash := ""
 	for _, b := range m.Blocks {
 		if b.Type == audio.FLACPicture {
 			cs["__picture"] = append(cs["__picture"], "1")
+			if data, derr := flacPictureData(b.Data); derr == nil {
+				coverHash = sha256Hex(data)
+			}
 		}
 		if b.Type != audio.FLACVorbisComment {
 			continue
@@ -182,6 +193,9 @@ func flacSnapshot(path string) (snapshot, error) {
 	s.DiscNumber = first(cs["DISCNUMBER"])
 	s.Lyrics = firstNonEmpty(first(cs["LYRICS"]), first(cs["UNSYNCEDLYRICS"]), first(cs["SYNCEDLYRICS"]))
 	s.EmbeddedCover = len(cs["__picture"]) > 0
+	if coverHash != "" {
+		s.CoverHash = coverHash
+	}
 	return s, nil
 }
 
@@ -229,7 +243,7 @@ var flacFieldKeys = map[string][]string{
 // writeFLACTemp builds a new FLAC file at temp from the original + desired tag
 // values. Only the VORBIS_COMMENT block is replaced; other metadata blocks
 // (including PICTURE and all audio frames) are preserved byte-for-byte.
-func writeFLACTemp(original, temp string, changes map[string][]string, mode os.FileMode) error {
+func writeFLACTemp(original, temp string, changes map[string][]string, mode os.FileMode, embed embeddedMedia) error {
 	f, err := os.Open(original)
 	if err != nil {
 		return err
@@ -264,6 +278,11 @@ func writeFLACTemp(original, temp string, changes map[string][]string, mode os.F
 			drop[strings.ToUpper(k)] = true
 		}
 	}
+	if embed.lyricsSet {
+		for _, k := range []string{"LYRICS", "UNSYNCEDLYRICS", "SYNCEDLYRICS"} {
+			drop[k] = true
+		}
+	}
 	var comments []audio.VorbisComment
 	for _, c := range oldComments {
 		if drop[strings.ToUpper(c.Key)] {
@@ -283,6 +302,9 @@ func writeFLACTemp(original, temp string, changes map[string][]string, mode os.F
 			comments = append(comments, audio.VorbisComment{Key: keys[0], Value: v})
 		}
 	}
+	if embed.lyricsSet && strings.TrimSpace(embed.lyrics) != "" {
+		comments = append(comments, audio.VorbisComment{Key: "LYRICS", Value: embed.lyrics})
+	}
 	commentData := audio.EncodeVorbisComment(vendor, comments)
 	// Rebuild metadata; replace the first comment block in place, or insert
 	// directly after STREAMINFO when there was none.
@@ -297,6 +319,9 @@ func writeFLACTemp(original, temp string, changes map[string][]string, mode os.F
 			}
 			continue
 		}
+		if b.Type == audio.FLACPicture && embed.cover != nil {
+			continue
+		}
 		out = append(out, b)
 		if b.Type == audio.FLACStreamInfo && !replaced && !inserted {
 			// Insert lazily only if no existing comment was found later: this
@@ -309,6 +334,13 @@ func writeFLACTemp(original, temp string, changes map[string][]string, mode os.F
 	}
 	if !replaced {
 		out = append(out, audio.FLACBlock{Type: audio.FLACVorbisComment, Data: commentData})
+	}
+	if embed.cover != nil {
+		pic, err := flacPictureBlock(embed.cover, embed.coverMIME)
+		if err != nil {
+			return err
+		}
+		out = append(out, audio.FLACBlock{Type: audio.FLACPicture, Data: pic})
 	}
 	_ = inserted
 	of, err := os.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
@@ -346,7 +378,7 @@ func writeFLACTemp(original, temp string, changes map[string][]string, mode os.F
 
 // writeMP3Temp rewrites only the ID3v2 tag at the start, then copies the audio
 // plus any trailing ID3v1/APE bytes from the original without modification.
-func writeMP3Temp(original, temp string, changes map[string][]string, mode os.FileMode) error {
+func writeMP3Temp(original, temp string, changes map[string][]string, mode os.FileMode, embed embeddedMedia) error {
 	origFile, err := os.Open(original)
 	if err != nil {
 		return err
@@ -404,6 +436,21 @@ func writeMP3Temp(original, temp string, changes map[string][]string, mode os.Fi
 			return fmt.Errorf("unsupported tag field %q", field)
 		}
 	}
+	if embed.lyricsSet {
+		t.DeleteFrames("USLT")
+		if strings.TrimSpace(embed.lyrics) != "" {
+			t.AddUnsynchronisedLyricsFrame(id3v2.UnsynchronisedLyricsFrame{
+				Encoding: id3v2.EncodingUTF8, Language: "eng", Lyrics: embed.lyrics,
+			})
+		}
+	}
+	if embed.cover != nil {
+		t.DeleteFrames("APIC")
+		t.AddAttachedPicture(id3v2.PictureFrame{
+			Encoding: id3v2.EncodingUTF8, MimeType: embed.coverMIME,
+			PictureType: id3v2.PTFrontCover, Picture: embed.cover,
+		})
+	}
 	start, end, _, err := audio.AudioRange(original)
 	if err != nil {
 		return err
@@ -431,6 +478,88 @@ func writeMP3Temp(original, temp string, changes map[string][]string, mode os.Fi
 		return err
 	}
 	return of.Close()
+}
+
+// embeddedMedia is an optional in-file media payload written with the tag
+// operation. The callers that use it are the automatic cover/lyrics path.
+type embeddedMedia struct {
+	cover     []byte
+	coverMIME string
+	lyrics    string
+	lyricsSet bool
+}
+
+func flacPictureData(block []byte) ([]byte, error) {
+	if len(block) < 8 {
+		return nil, errors.New("short FLAC picture block")
+	}
+	off := 0
+	readU32 := func() (uint32, bool) {
+		if off+4 > len(block) {
+			return 0, false
+		}
+		v := binary.BigEndian.Uint32(block[off : off+4])
+		off += 4
+		return v, true
+	}
+	skip := func(n uint64) bool {
+		if n > uint64(len(block)-off) {
+			return false
+		}
+		off += int(n)
+		return true
+	}
+	if _, ok := readU32(); !ok {
+		return nil, errors.New("bad FLAC picture type")
+	}
+	mimeLen, ok := readU32()
+	if !ok || !skip(uint64(mimeLen)) {
+		return nil, errors.New("bad FLAC picture mime")
+	}
+	descLen, ok := readU32()
+	if !ok || !skip(uint64(descLen)) {
+		return nil, errors.New("bad FLAC picture description")
+	}
+	for i := 0; i < 4; i++ {
+		if _, ok := readU32(); !ok {
+			return nil, errors.New("bad FLAC picture dimensions")
+		}
+	}
+	dataLen, ok := readU32()
+	if !ok || !skip(uint64(dataLen)) {
+		return nil, errors.New("bad FLAC picture data")
+	}
+	if uint64(dataLen) > uint64(len(block)-off) {
+		return nil, errors.New("truncated FLAC picture data")
+	}
+	return append([]byte(nil), block[off:off+int(dataLen)]...), nil
+}
+
+func flacPictureBlock(data []byte, mime string) ([]byte, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("decode embedded cover: %w", err)
+	}
+	if mime == "" {
+		mime = "image/jpeg"
+	}
+	var b bytes.Buffer
+	put := func(v uint32) {
+		var p [4]byte
+		binary.BigEndian.PutUint32(p[:], v)
+		b.Write(p[:])
+	}
+	b.Write([]byte{0, 0, 0, 3})
+	put(uint32(len(mime)))
+	b.WriteString(mime)
+	put(0)
+	put(uint32(cfg.Width))
+	put(uint32(cfg.Height))
+	put(24)
+	put(0)
+	put(uint32(len(data)))
+	b.Write(data)
+	return b.Bytes(), nil
 }
 
 func isFLACFile(path string) bool {

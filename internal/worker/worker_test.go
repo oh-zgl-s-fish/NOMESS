@@ -132,7 +132,7 @@ func TestRejectedCandidateStopsAutomaticScrape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tr.State != "needs_review" || tr.StateReason != "candidate_rejected" {
+	if tr.State != "blacklisted" || tr.StateReason != "candidate_rejected" {
 		t.Fatalf("track after reject state=%s reason=%s", tr.State, tr.StateReason)
 	}
 	// Even if a rescan puts the file back to state=new, the rejected mark
@@ -181,7 +181,7 @@ func TestTrackRejectStopsAutoScrapePersistently(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tr.State != "needs_review" || tr.StateReason != "track_rejected" || !tr.AutoSuppressed {
+	if tr.State != "blacklisted" || tr.StateReason != "track_rejected" || !tr.AutoSuppressed {
 		t.Fatalf("track after reject state=%s reason=%s suppressed=%v", tr.State, tr.StateReason, tr.AutoSuppressed)
 	}
 	c, err := st.GetCandidate(context.Background(), cid)
@@ -388,7 +388,7 @@ lyrics:
 		t.Fatalf("scrape job=%+v", job)
 	}
 	tr, _ := st.GetTrack(context.Background(), items[0].ID)
-	if tr.CoverState != "external" || tr.LyricsState != "external" {
+	if tr.CoverState != "embedded" || tr.LyricsState != "embedded" {
 		t.Fatalf("cover/lyrics state=%s/%s", tr.CoverState, tr.LyricsState)
 	}
 	decisions, _ := st.DecisionsForTrack(context.Background(), items[0].ID)
@@ -409,11 +409,11 @@ lyrics:
 	if byAction["genre"] != "tagx" || byAction["cover"] != "coverx" || byAction["lyrics"] != "lyricx" {
 		t.Fatalf("per-field providers=%v decisions=%+v", byAction, decisions)
 	}
-	if _, err := os.Stat(filepath.Join(root, "A", "B", "cover.png")); err != nil {
-		t.Fatalf("cover not written: %v", err)
+	if _, err := os.Stat(filepath.Join(root, "A", "B", "cover.png")); !os.IsNotExist(err) {
+		t.Fatalf("auto scrape unexpectedly wrote a sidecar cover: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "A", "B", "01.lrc")); err != nil {
-		t.Fatalf("lyrics sidecar not written: %v", err)
+	if _, err := os.Stat(filepath.Join(root, "A", "B", "01.lrc")); !os.IsNotExist(err) {
+		t.Fatalf("auto scrape unexpectedly wrote a lyrics sidecar: %v", err)
 	}
 	pids, _ := st.ProviderIDsForTrack(context.Background(), items[0].ID)
 	entities := map[string]string{}

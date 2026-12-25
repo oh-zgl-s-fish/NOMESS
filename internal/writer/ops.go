@@ -232,9 +232,9 @@ func (w *Writer) makeTemp(op *fileOp) (string, error) {
 		format, _ := audio.FormatFromPath(op.target)
 		switch format {
 		case audio.FLAC:
-			err = writeFLACTemp(op.target, temp, op.changes, mode)
+			err = writeFLACTemp(op.target, temp, op.changes, mode, op.embed)
 		case audio.MP3:
-			err = writeMP3Temp(op.target, temp, op.changes, mode)
+			err = writeMP3Temp(op.target, temp, op.changes, mode, op.embed)
 		default:
 			return "", opErr(KindUnsupported, "v1 writes only FLAC and MP3 tags")
 		}
@@ -331,6 +331,12 @@ func (w *Writer) verifyFile(op *fileOp, path, stage string) error {
 		}
 		if !sameSnapshot(want, after, op.changes) {
 			return fmt.Errorf("read-back tags do not match expected values")
+		}
+		if op.embed.cover != nil && after.CoverHash != sha256Hex(op.embed.cover) {
+			return fmt.Errorf("read-back embedded cover does not match")
+		}
+		if op.embed.lyricsSet && strings.TrimSpace(after.Lyrics) != strings.TrimSpace(op.embed.lyrics) {
+			return fmt.Errorf("read-back embedded lyrics do not match")
 		}
 		format, _ := audio.FormatFromPath(op.target)
 		ah, err := audio.AudioHashFormat(path, format)
@@ -640,6 +646,12 @@ func changedFields(ops []*fileOp) []string {
 		case "tag":
 			for f := range op.changes {
 				out = append(out, f)
+			}
+			if op.embed.cover != nil {
+				out = append(out, "cover")
+			}
+			if op.embed.lyricsSet {
+				out = append(out, "lyrics")
 			}
 		case "cover":
 			out = append(out, "cover")

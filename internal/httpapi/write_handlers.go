@@ -270,6 +270,54 @@ func (s *Server) handleCoverPost(w http.ResponseWriter, r *http.Request, _ sessi
 // handleTrackReject handles the explicit red track-level reject control on the
 // tag edit form. It does not write audio; it parks the track and suppresses
 // later scheduled/global auto-scrape.
+// handleTracksReject enqueues the library bulk-reject action. It accepts a
+// bounded, de-duplicated list of track ids and performs the same review-only
+// transition as the per-track reject control.
+func (s *Server) handleTracksReject(w http.ResponseWriter, r *http.Request, _ session) {
+	if ok, _ := s.noticeAckOrErr(w, r); !ok {
+		return
+	}
+	var req struct {
+		TrackIDs []int64 `json:"track_ids"`
+		Reason   string  `json:"reason"`
+	}
+	if err := decodeJSON(w, r, &req, 64<<10); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+	if len(req.TrackIDs) == 0 {
+		writeErr(w, http.StatusBadRequest, "track_ids_required", "track_ids is required")
+		return
+	}
+	if len(req.TrackIDs) > 500 {
+		writeErr(w, http.StatusBadRequest, "too_many_tracks", "at most 500 tracks per batch")
+		return
+	}
+	seen := map[int64]bool{}
+	ids := make([]int64, 0, len(req.TrackIDs))
+	for _, id := range req.TrackIDs {
+		if id <= 0 {
+			writeErr(w, http.StatusBadRequest, "invalid_track", "track id must be a positive integer")
+			return
+		}
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	if len(req.Reason) > 2000 {
+		writeErr(w, http.StatusBadRequest, "reason_too_long", "reason is too long")
+		return
+	}
+	payload, _ := json.Marshal(map[string]any{"track_ids": ids, "reason": req.Reason})
+	job, started, err := s.enqueue(r.Context(), "track_reject_batch", string(payload), 10, "web")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "enqueue_failed", err.Error())
+		return
+	}
+	writeAccepted(w, job.ID, job.State, started)
+}
+
 func (s *Server) handleTrackReject(w http.ResponseWriter, r *http.Request, _ session) {
 	t, _, ok := s.currentTrack(w, r)
 	if !ok {

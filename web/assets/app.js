@@ -101,7 +101,7 @@ const NAV_FOR_ROUTE = { home: 'home', library: 'library', track: 'library', sour
 
 const STATE_LABELS = {
   new: '新发现', queued: '排队中', matched_auto: '自动匹配', needs_review: '待审核',
-  no_match: '无匹配', error: '错误', blacklisted: '已忽略'
+  no_match: '无匹配', error: '错误', blacklisted: '已驳回'
 };
 const SOURCE_STATUS = {
   disabled: { label: '未启用', tone: 'muted' },
@@ -1977,21 +1977,33 @@ function readStats(raw) {
   };
 }
 
-function tagCoverageHealth(tag) {
+/* Weighted library health. The five primary dimensions get 80% total; the
+   five secondary tag fields share the remaining 20%. Percentages come from
+   the server; missing/absent components are excluded rather than invented. */
+const HEALTH_WEIGHTS = {
+  title: 16, artist: 16, album: 16, cover: 16, lyrics: 16,
+  album_artist: 4, year: 4, genre: 4, track_number: 4, disc_number: 4
+};
+function tagCoverageHealth(tag, cover, lyrics) {
+  const tagMap = isObj(tag) ? tag : {};
+  const coverPct = isObj(cover) ? numOrNull(cover.tracks_percent) : null;
+  const lyricsPct = isObj(lyrics) ? numOrNull(lyrics.percent) : null;
   const values = [];
-  if (isObj(tag)) {
-    for (const key of Object.keys(tag)) {
-      const entry = tag[key];
-      if (!isObj(entry)) continue;
-      const total = numOrNull(entry.total);
-      const pct = numOrNull(entry.percent);
-      if (total !== null && total > 0 && pct !== null) values.push(pct);
+  for (const key of Object.keys(HEALTH_WEIGHTS)) {
+    let pct = null;
+    if (key === 'cover') pct = coverPct;
+    else if (key === 'lyrics') pct = lyricsPct;
+    else {
+      const entry = tagMap[key];
+      if (isObj(entry) && numOrNull(entry.total) !== null && numOrNull(entry.total) > 0) pct = numOrNull(entry.percent);
     }
+    if (pct !== null) values.push({ pct: pct, weight: HEALTH_WEIGHTS[key] });
   }
   if (!values.length) return { avg: null, count: 0 };
   let sum = 0;
-  for (const v of values) sum += v;
-  return { avg: sum / values.length, count: values.length };
+  let weightSum = 0;
+  for (const v of values) { sum += v.pct * v.weight; weightSum += v.weight; }
+  return { avg: sum / weightSum, count: values.length };
 }
 function homeJobRunning() {
   const j = state.homeJob;
@@ -2133,7 +2145,7 @@ function buildHomeHero(s) {
     kicker.appendChild(h('span', { class: 'hero-badge', title, text: label }));
   }
 
-  const health = tagCoverageHealth(s.tag);
+  const health = tagCoverageHealth(s.tag, s.cover, s.lyrics);
   const healthValue = !s.scanned || health.avg === null ? '—' : fmtPct1(health.avg);
   const tracksValue = s.scanned && s.tracks !== null ? fmtInt(s.tracks) : '—';
   const albumsValue = s.scanned && s.albums !== null ? fmtInt(s.albums) : '—';
@@ -2150,7 +2162,7 @@ function buildHomeHero(s) {
   }
 
   const sub = h('p', { class: 'hero-sub' });
-  sub.appendChild(document.createTextNode('标签完整率 '));
+  sub.appendChild(document.createTextNode('综合完整率 '));
   sub.appendChild(h('strong', { text: healthValue }));
   sub.appendChild(document.createTextNode(' · '));
   sub.appendChild(h('strong', { text: tracksValue }));
@@ -2360,7 +2372,7 @@ function buildTrendPanel(s, opts) {
 
 function buildFieldPanel(s) {
   const panel = h('article', { class: 'panel field-panel' });
-  panel.appendChild(panelHead('Fields', '标签字段覆盖', '以曲目数为分母 · 逐字段显示；曲库体检取等权均值', null));
+  panel.appendChild(panelHead('Fields', '标签字段覆盖', '以曲目数为分母 · 逐字段显示；曲库体检按标题/艺人/专辑/封面/歌词 80% + 其他标签 20% 加权', null));
   const fields = h('div', { class: 'fields' });
   let shown = 0;
   if (s.tag) {
@@ -2393,7 +2405,7 @@ function buildFieldPanel(s) {
   panel.appendChild(fields);
   const note = h('p', { class: 'soft-note' },
     svgIcon('shield', 'icon'),
-    h('span', { text: '曲库体检是各标签字段覆盖率的等权均值，仅作概览；逐字段明细如下，缺失字段不补 0。逐字段覆盖率与 有值数/总数 均来自服务端 tag_coverage。服务端未返回的字段不显示。' }));
+    h('span', { text: '曲库体检按权重计算：标题、艺人、专辑、封面、歌词各 16%（合计 80%）；专辑艺人、年份、流派、曲号、碟号各 4%（合计 20%）。逐字段覆盖率来自服务端 tag_coverage / cover / lyrics，缺失字段不补 0。' }));
   panel.appendChild(note);
   return panel;
 }
@@ -3555,10 +3567,11 @@ function libraryCoverUrl(item) {
 function libraryCoverPlaceholder() {
   return h('span', { class: 'lib-grid-cover-placeholder', 'aria-hidden': 'true' }, svgIcon('file', 'icon icon-lg'));
 }
-function libraryTable(items, spec) {
+function libraryTable(items, spec, selection) {
   const table = h('table', { class: 'data track-table' });
   const cols = Array.isArray(spec.columns) ? spec.columns.filter(function (c) { return LIB_COLUMN_LABELS[c]; }) : [];
   const head = h('tr', null);
+  if (selection) head.appendChild(h('th', { scope: 'col', class: 'lib-select-col', text: '选' }));
   for (const col of cols) head.appendChild(h('th', { scope: 'col', class: col === 'duration' || col === 'size' ? 'num' : null, text: LIB_COLUMN_LABELS[col] }));
   head.appendChild(h('th', { scope: 'col', text: '操作' }));
   table.appendChild(h('thead', null, head));
@@ -3569,6 +3582,11 @@ function libraryTable(items, spec) {
     const href = id === null ? '' : '/track/' + encodeURIComponent(String(id));
     const rel = str(item.rel_path);
     const tr = h('tr', null);
+    if (selection && id !== null) {
+      const pick = h('input', { type: 'checkbox', 'aria-label': '选择曲目 ' + (str(item.title) || fileName(rel) || id) });
+      selection.bind(id, pick);
+      tr.appendChild(h('td', { class: 'lib-select-col' }, pick));
+    }
     for (const col of cols) {
       if (col === 'rel_path') {
         const td = h('td');
@@ -3621,7 +3639,7 @@ function libraryTable(items, spec) {
   table.style.minWidth = Math.max(360, Math.min(1300, 80 + cols.length * 110)) + 'px';
   return table;
 }
-function libraryGrid(items, spec) {
+function libraryGrid(items, spec, selection) {
   const cols = Array.isArray(spec.columns) ? spec.columns : [];
   const grid = h('div', { class: 'lib-grid cover-' + (spec.cover_size || 'sm') + ' density-' + (spec.density || 'comfortable') });
   for (const item of items) {
@@ -3640,6 +3658,11 @@ function libraryGrid(items, spec) {
       coverLink.appendChild(libraryCoverPlaceholder());
     }
     card.appendChild(coverLink);
+    if (selection && id !== null) {
+      const pick = h('input', { type: 'checkbox', class: 'lib-grid-select', 'aria-label': '选择曲目 ' + (str(item.title) || fileName(rel) || id) });
+      selection.bind(id, pick);
+      card.appendChild(pick);
+    }
     const body = h('div', { class: 'lib-grid-body' });
     const title = href ? h('a', { class: 'lib-grid-title', href: href, 'data-link': true, 'data-focus-key': 'lib-grid-title-' + id, title: str(item.title) || rel || null }, str(item.title) || fileName(rel) || '未命名曲目') : h('span', { class: 'lib-grid-title', text: fileName(rel) || '未命名曲目' });
     body.appendChild(title);
@@ -3951,11 +3974,103 @@ function buildLibraryPage(opts) {
   if (spec.layout === 'grid') meta.appendChild(h('span', { class: 'chip', text: '网格 · 封面 ' + spec.cover_size }));
   frag.appendChild(meta);
   if (items.length) frag.appendChild(h('p', { class: 'scroll-hint', text: spec.layout === 'grid' ? '窄屏下网格自动单列；点击封面或标题进入详情。' : '窄屏可左右滑动曲目表查看全部列；点击文件名可直接进入详情。' }));
+  const selectedIds = new Set();
+  const selectionBoxes = new Map();
+  const itemIds = items.map(function (it) { return numOrNull(it && it.id); }).filter(function (id) { return id !== null; }).map(String);
+  const selection = {
+    bind: function (id, box) {
+      const key = String(id);
+      selectionBoxes.set(key, box);
+      box.checked = selectedIds.has(key);
+      box.addEventListener('change', function () {
+        if (box.checked) selectedIds.add(key); else selectedIds.delete(key);
+        updateBulkBar();
+      });
+    },
+    setAll: function (on) {
+      for (const key of itemIds) {
+        if (on) selectedIds.add(key); else selectedIds.delete(key);
+        const box = selectionBoxes.get(key);
+        if (box) box.checked = on;
+      }
+      updateBulkBar();
+    },
+    clear: function () { this.setAll(false); }
+  };
+  let bulkCount = null;
+  let bulkReject = null;
+  let bulkSelectAll = null;
+  let bulkClear = null;
+  let bulkStatus = null;
+  function updateBulkBar() {
+    if (!bulkCount) return;
+    const n = selectedIds.size;
+    bulkCount.textContent = '已选 ' + fmtInt(n) + ' / ' + fmtInt(itemIds.length) + ' 首';
+    bulkSelectAll.textContent = n > 0 && n === itemIds.length ? '取消全选' : '全选本页';
+    bulkClear.disabled = n === 0;
+    bulkReject.disabled = n === 0 || !isWritable();
+    bulkStatus.textContent = n ? '驳回后停止后续自动刮削；不撤销已写入字段。' : '勾选曲目后可批量驳回。';
+  }
+  async function waitForBatchJob(jobId) {
+    for (let i = 0; i < 120; i++) {
+      const job = await api('GET', '/api/jobs/' + encodeURIComponent(String(jobId)));
+      if (job && job.state === 'done') return job;
+      if (job && (job.state === 'failed' || job.state === 'canceled')) {
+        throw new Error(str(job.last_error) || '批量驳回任务 ' + (job.state || '失败'));
+      }
+      await new Promise(function (resolve) { setTimeout(resolve, 250); });
+    }
+    throw new Error('批量驳回任务尚未完成，请稍后在任务页确认。');
+  }
+  async function rejectSelectedTracks() {
+    if (!selectedIds.size) return;
+    if (!isWritable()) { announce('只读模式不能驳回曲目。'); return; }
+    const ids = Array.from(selectedIds).map(Number).filter(function (id) { return id > 0; });
+    if (!ids.length) return;
+    if (!window.confirm('驳回选中的 ' + ids.length + ' 首曲目？后续自动刮削会跳过它们；已写入字段不自动撤销。')) return;
+    setButtonBusy(bulkReject, true, '正在入队…');
+    try {
+      const resp = await api('POST', '/api/tracks/reject', { body: { track_ids: ids, reason: '' } });
+      const queued = parseEnqueueResponse(resp);
+      if (queued.id === null) throw new ApiError('服务端未返回批量驳回任务编号。', { status: 0, code: 'missing_job_id' });
+      if (queued.workerStarted === false) {
+        announce('批量驳回已入队，但 worker 未自动启动；请在任务页查看。');
+        return;
+      }
+      const job = await waitForBatchJob(queued.id);
+      const result = isObj(job.result) ? job.result : {};
+      const count = numOrNull(result.rejected) !== null ? numOrNull(result.rejected) : ids.length;
+      announce('已驳回 ' + fmtInt(count) + ' 首；后续自动刮削已停止。');
+      await renderRoute({ nav: false });
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (handleFailure(err)) return;
+      announce(err && err.message ? err.message : '批量驳回失败。');
+    } finally {
+      if (bulkReject && bulkReject.isConnected) setButtonBusy(bulkReject, false);
+    }
+  }
+  if (items.length) {
+    const bulk = h('div', { class: 'bulk-bar' });
+    bulkCount = h('span', { class: 'bulk-count' });
+    bulkSelectAll = h('button', { class: 'btn-ghost btn-sm', type: 'button' }, '全选本页');
+    bulkSelectAll.addEventListener('click', function () {
+      selection.setAll(selectedIds.size !== itemIds.length);
+    });
+    bulkClear = h('button', { class: 'btn-ghost btn-sm', type: 'button' }, '清除选择');
+    bulkClear.addEventListener('click', function () { selection.clear(); });
+    bulkReject = h('button', { class: 'btn-ghost btn-reject btn-sm', type: 'button', 'data-focus-key': 'batch-reject' }, '批量驳回');
+    bulkReject.addEventListener('click', rejectSelectedTracks);
+    bulkStatus = h('span', { class: 'bulk-status' });
+    bulk.appendChild(bulkCount); bulk.appendChild(bulkSelectAll); bulk.appendChild(bulkClear); bulk.appendChild(bulkReject); bulk.appendChild(bulkStatus);
+    frag.appendChild(bulk);
+    updateBulkBar();
+  }
   if (!items.length) {
     frag.appendChild(libraryEmpty(likelyEmptyCatalog, hasFilters, root, dir));
   } else {
     const panel = h('div', { class: 'panel', style: { marginTop: '14px' }, 'data-list-layout': spec.layout, 'data-list-density': spec.density },
-      spec.layout === 'grid' ? libraryGrid(items, spec) : h('div', { class: 'table-scroll' }, libraryTable(items, spec)));
+      spec.layout === 'grid' ? libraryGrid(items, spec, selection) : h('div', { class: 'table-scroll' }, libraryTable(items, spec, selection)));
     frag.appendChild(panel);
   }
   const pager = h('div', { class: 'pager' });
@@ -4478,7 +4593,7 @@ function buildLyricsPanel(rt, data, prefs) {
   const pref = prefs || trackPrefsForPage();
   const lyrics = isObj(data.lyrics) ? data.lyrics : {};
   const panel = h('article', { class: 'panel lyrics-panel' });
-  panel.appendChild(panelHead('Lyrics', '歌词', '显示当前实际生效来源与时间轴状态；保存写同名 .lrc（sidecar），不改内嵌歌词', null));
+  panel.appendChild(panelHead('Lyrics', '歌词', '显示当前实际生效来源与时间轴状态；自动刮削优先嵌入音频标签，手动保存为同名 .lrc（另存）', null));
   const meta = h('div', { class: 'lyrics-meta' });
   if (lyrics.state) meta.appendChild(h('span', { class: 'chip', text: 'state=' + lyrics.state }));
   if (lyrics.effective) meta.appendChild(h('span', { class: 'chip', text: '生效=' + lyrics.effective }));
@@ -4505,7 +4620,7 @@ function buildLyricsPanel(rt, data, prefs) {
     class: 'btn-primary', type: 'submit', 'data-focus-key': 'lyrics-save',
     disabled: !isWritable(),
     title: isWritable() ? '保存歌词并写入同名 .lrc' : '服务端报告只读，不能写入'
-  }, '保存歌词并写入');
+  }, '保存歌词并另存');
   actions.appendChild(saveBtn);
   actions.appendChild(h('span', { class: 'field-note', text: '保存即入队；写入与回读验证由 worker 完成，入队不等于成功。' }));
   form.appendChild(actions);
@@ -4546,7 +4661,7 @@ function buildCoverPanel(rt, data, prefs) {
   const pref = prefs || trackPrefsForPage();
   const cover = isObj(data.cover) ? data.cover : {};
   const panel = h('article', { class: 'panel' });
-  panel.appendChild(panelHead('Cover', '封面', '外部 cover.* 优先于内嵌；编辑写专辑目录 cover.*，不改内嵌', null));
+  panel.appendChild(panelHead('Cover', '封面', '外部 cover.* 优先于内嵌；自动刮削优先嵌入音频标签，手动上传另存为专辑目录 cover.*', null));
   const frame = h('div', { class: 'cover-frame cover-size-' + pref.cover_size });
   const safeUrl = safeApiMediaUrl(cover.url);
   if (safeUrl && cover.state !== 'missing') {
@@ -4585,7 +4700,7 @@ function buildCoverPanel(rt, data, prefs) {
     class: 'btn-primary', type: 'submit', 'data-focus-key': 'cover-save',
     disabled: !isWritable(),
     title: isWritable() ? '上传封面并写入' : '服务端报告只读，不能写入'
-  }, '上传封面并写入');
+  }, '上传封面并另存');
   actions.appendChild(saveBtn);
   form.appendChild(actions);
 

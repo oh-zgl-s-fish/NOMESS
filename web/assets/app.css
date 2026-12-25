@@ -1102,6 +1102,13 @@ dialog.notice::backdrop { background: var(--overlay-scrim); }
 .pager-info { color: var(--muted); font-size: max(11px, calc(var(--lyra-theme-font-small-px, 12px) * 1.0000 * var(--lyra-theme-font-scale, 1))); }
 .pager-actions { display: flex; align-items: center; gap: 8px; }
 .pager-actions .btn-ghost[aria-disabled="true"] { pointer-events: none; opacity: .45; }
+.lib-select-col { width: 34px; text-align: center; }
+.lib-grid-card { position: relative; }
+.lib-grid-select { position: absolute; top: 8px; left: 8px; z-index: 2; width: 18px; height: 18px; accent-color: var(--danger); }
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface-2); }
+.bulk-count { font-weight: 650; color: var(--ink); font-size: max(11px, calc(var(--lyra-theme-font-small-px, 12px) * 1.0000 * var(--lyra-theme-font-scale, 1))); }
+.bulk-status { color: var(--ink-2); font-size: max(11px, calc(var(--lyra-theme-font-small-px, 12px) * 0.9167 * var(--lyra-theme-font-scale, 1))); }
+@media (max-width: 520px) { .bulk-status { flex-basis: 100%; } }
 
 /* ---------- track detail ---------- */
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: var(--gap); align-items: start; }

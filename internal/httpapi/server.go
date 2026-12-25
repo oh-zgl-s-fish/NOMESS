@@ -126,6 +126,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/tracks/{id}/lyrics", s.auth(s.handleLyricsPost))
 	s.mux.HandleFunc("POST /api/tracks/{id}/candidates", s.auth(s.handleCandidateSearch))
 	s.mux.HandleFunc("POST /api/tracks/{id}/decision", s.auth(s.handleDecision))
+	s.mux.HandleFunc("POST /api/tracks/reject", s.auth(s.handleTracksReject))
 	s.mux.HandleFunc("POST /api/tracks/{id}/reject", s.auth(s.handleTrackReject))
 	s.mux.HandleFunc("POST /api/tracks/{id}/undo", s.auth(s.handleUndo))
 

@@ -2932,7 +2932,7 @@ function compReview(c, meta, payload) {
   for (const item of items) {
     if (!isObj(item)) continue;
     const id = numOrNull(item.id);
-    const row = h('a', { class: 'home-review-row', href: id === null ? '/library?filter=needs_review' : '/track/' + encodeURIComponent(id), 'data-link': true });
+    const row = h('a', { class: 'home-review-row', href: id === null ? '/library?filter=needs_review' : '/track/' + encodeURIComponent(id) + '?from=review', 'data-link': true });
     row.appendChild(h('span', { class: 'home-review-title', text: str(item.title) || fileName(str(item.rel_path)) || '未命名曲目' }));
     row.appendChild(h('span', { class: 'home-review-sub', text: [str(item.artist), str(item.rel_path)].filter(Boolean).join(' · ') || '—' }));
     row.appendChild(svgIcon('arrow', 'icon icon-sm'));
@@ -3572,6 +3572,12 @@ function libraryCoverUrl(item) {
 function libraryCoverPlaceholder() {
   return h('span', { class: 'lib-grid-cover-placeholder', 'aria-hidden': 'true' }, svgIcon('file', 'icon icon-lg'));
 }
+function libraryTrackHref(id, spec) {
+  const href = '/track/' + encodeURIComponent(String(id));
+  // The review queue is the only entry point that may offer the red reject action.
+  return str(spec && spec.filter) === 'needs_review' ? href + '?from=review' : href;
+}
+
 function libraryTable(items, spec, selection) {
   const table = h('table', { class: 'data track-table' });
   const cols = Array.isArray(spec.columns) ? spec.columns.filter(function (c) { return LIB_COLUMN_LABELS[c]; }) : [];
@@ -3584,7 +3590,7 @@ function libraryTable(items, spec, selection) {
   for (const item of items) {
     if (!isObj(item)) continue;
     const id = numOrNull(item.id);
-    const href = id === null ? '' : '/track/' + encodeURIComponent(String(id));
+    const href = id === null ? '' : libraryTrackHref(id, spec);
     const rel = str(item.rel_path);
     const tr = h('tr', null);
     if (selection && id !== null) {
@@ -3650,7 +3656,7 @@ function libraryGrid(items, spec, selection) {
   for (const item of items) {
     if (!isObj(item)) continue;
     const id = numOrNull(item.id);
-    const href = id === null ? '' : '/track/' + encodeURIComponent(String(id));
+    const href = id === null ? '' : libraryTrackHref(id, spec);
     const rel = str(item.rel_path);
     const card = h('article', { class: 'lib-grid-card' });
     const coverLink = href ? h('a', { class: 'lib-grid-cover', href: href, 'data-link': true, 'aria-label': '查看曲目 ' + (str(item.title) || fileName(rel)), title: str(item.title) || fileName(rel) }) : h('div', { class: 'lib-grid-cover' });
@@ -4490,6 +4496,8 @@ function buildTagPanel(rt, data, tagMap) {
   const actions = h('div', { class: 'form-actions' });
   const trackMeta = isObj(rt.data.track) ? rt.data.track : {};
   const trackAlreadyRejected = trackMeta.auto_suppressed === true || str(trackMeta.state) === 'blacklisted' || str(trackMeta.state_reason) === 'candidate_rejected' || str(trackMeta.state_reason) === 'track_rejected';
+  const fromReview = !!(state.route && state.route.name === 'track' && state.route.query && state.route.query.get('from') === 'review');
+  const showReject = fromReview && !trackAlreadyRejected;
   const rejectTrackBtn = h('button', {
     class: 'btn-ghost btn-reject', type: 'button', 'data-focus-key': 'tag-reject',
     disabled: !isWritable() || trackAlreadyRejected || trackJobRunning(rt),
@@ -4523,7 +4531,7 @@ function buildTagPanel(rt, data, tagMap) {
       if (rejectTrackBtn.isConnected) setButtonBusy(rejectTrackBtn, false);
     });
   });
-  actions.appendChild(rejectTrackBtn);
+  if (showReject) actions.appendChild(rejectTrackBtn);
   const saveBtn = h('button', {
     class: 'btn-primary', type: 'submit', 'data-focus-key': 'tag-save',
     disabled: !isWritable(),
@@ -5550,7 +5558,7 @@ function buildTrackPage(rt, route) {
   });
 
   frag.appendChild(pageHead({
-    back: { href: '/library', label: '返回曲库' },
+    back: { href: (state.route && state.route.name === 'track' && state.route.query && state.route.query.get('from') === 'review') ? '/library?filter=needs_review' : '/library', label: '返回曲库' },
     eyebrow: 'Track #' + realId,
     title: titleText,
     lead: lead,

@@ -2377,7 +2377,7 @@ function buildTrendPanel(s, opts) {
 
 function buildFieldPanel(s) {
   const panel = h('article', { class: 'panel field-panel' });
-  panel.appendChild(panelHead('Fields', '标签字段覆盖', '以曲目数为分母 · 逐字段显示；曲库体检按标题/艺人/专辑/封面/歌词 80% + 其他标签 20% 加权', null));
+  panel.appendChild(panelHead('Fields', '标签字段覆盖', '逐字段覆盖率 · 权重 80/20', null));
   const fields = h('div', { class: 'fields' });
   let shown = 0;
   if (s.tag) {
@@ -2408,10 +2408,6 @@ function buildFieldPanel(s) {
     fields.appendChild(inlineEmpty('服务端未返回 tag_coverage 字段覆盖数据。'));
   }
   panel.appendChild(fields);
-  const note = h('p', { class: 'soft-note' },
-    svgIcon('shield', 'icon'),
-    h('span', { text: '曲库体检按权重计算：标题、艺人、专辑、封面、歌词各 16%（合计 80%）；专辑艺人、年份、流派、曲号、碟号各 4%（合计 20%）。逐字段覆盖率来自服务端 tag_coverage / cover / lyrics，缺失字段不补 0。' }));
-  panel.appendChild(note);
   return panel;
 }
 

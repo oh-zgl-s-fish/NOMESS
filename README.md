@@ -147,6 +147,6 @@ go build -o nomess ./cmd/lyra
 
 ---
 
-本文档由 DeepSeek Harness (dsh) 协助查证、撰稿、排版与自检：
+本项目由 DeepSeek Harness (dsh) 协助开发、查证、排版与自检：
 
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)

@@ -2346,7 +2346,7 @@ function sanitizeServerSvg(markup) {
 function buildTrendPanel(s, opts) {
   opts = opts || {};
   const range = [7, 30, 90].indexOf(Number(opts.rangeDays)) !== -1 ? Number(opts.rangeDays) : 30;
-  const panel = h('article', { class: 'panel' });
+  const panel = h('article', { class: 'panel progress-panel' });
   panel.appendChild(panelHead(range + ' days', '治理进度', '最近 ' + range + ' 天每日快照 · 左轴覆盖率 / 右轴每日刮削条数', null));
   if (str(s.trendSvg).trim()) {
     const svg = sanitizeServerSvg(s.trendSvg);

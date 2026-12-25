@@ -911,6 +911,7 @@ main { padding: 24px 0 34px; outline: none; }
 .legend .key.bar { width: 9px; height: 10px; border-radius: var(--r-pill); background: var(--chart-bars); vertical-align: -1px; }
 
 .chart-wrap { width: 100%; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+.progress-panel { display: flex; flex-direction: column; justify-content: space-between; }
 .chart-wrap svg { display: block; width: 100%; height: auto; color: var(--ink-2); }
 /* trend_svg exposes semantic lyra-trend-* classes and currentColor. These are
    presentation-only theme bindings; they never change the data values. */
